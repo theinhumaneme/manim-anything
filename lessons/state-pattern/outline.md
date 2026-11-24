@@ -1,12 +1,12 @@
 # Lesson outline: The State Pattern
 
 - **Slug**: `state-pattern` · **Site section**: `patterns` · **Article**: `site/content/blog/patterns/state-pattern/index.md`
-- **Video**: YouTube [`jCIoStb4b1I`](https://youtu.be/jCIoStb4b1I) (master: `StatePattern_2160p60.mp4`; scenes in `state_pattern.py`, narration in `narration.py`, plan in `scenes.md`)
+- **Video**: YouTube [`JjYCrzugiek`](https://youtu.be/JjYCrzugiek) (slate-theme master: `state-pattern_2160p60.mp4`; the earlier navy upload was `jCIoStb4b1I`; scenes in `lessons/state-pattern/video.py`, narration in `narration.py`, plan in `scenes.md`, all in this folder)
 - **Audience**: intermediate developers (know Java, classes, interfaces, polymorphism)
 - **Code language**: Java · **Video placement in article**: top
 - **Catchphrases**: "Group code by state, not by event." · "Strategy is chosen. State is lived."
 
-Code snippets are byte-identical in both formats. Their source of truth is `state_pattern.py`
+Code snippets are byte-identical in both formats. Their source of truth is `video.py`
 (constants `NAIVE`, `CODE_INTERFACE`, `CODE_CONTEXT`, `CODE_HASCOIN`, and the inline `CodeBlock`s).
 
 | # | Point | Analogy | Example | Code | Visual (video) | Takeaway | Narration keys |

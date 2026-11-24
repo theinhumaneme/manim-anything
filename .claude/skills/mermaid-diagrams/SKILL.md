@@ -43,7 +43,8 @@ stateDiagram-v2
 
 - **Always add `{alt="…"}`** (accessibility; also used as the image alt). `caption` is optional.
 - **Colors = semantic classes only**: `good`, `bad`, `warn`, `hl`, `muted`, `amber`, and the
-  lesson palette `nocoin`, `hascoin`, `soldout`, `maint`. Apply with `class A,B good` (flowchart,
+  lesson palettes `nocoin`, `hascoin`, `soldout`, `maint` (state-pattern) and `guitar`, `drum`,
+  `piano`, `violin`, `compile`, `runtime` (dynamic-dispatch). Apply with `class A,B good` (flowchart,
   stateDiagram). **Never write hex colors or `classDef`/`style` yourself**: the renderer injects
   theme-correct definitions for light and dark mode; hard-coded colors break dark mode.
 - Quote labels containing `()`, `:`, `=`, `[` or quotes: `A["pressButton()"]`; line breaks with `<br/>`.

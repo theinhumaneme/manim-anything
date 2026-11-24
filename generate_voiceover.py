@@ -1,13 +1,13 @@
 """Synthesize narration clips with qwen-tts (Qwen3-TTS 1.7B CustomVoice).
 
 Run with the TTS environment:
-    HF_HUB_OFFLINE=1 .venv-tts/bin/python generate_voiceover.py [--force] [--candidates N] [keys...]
-    HF_HUB_OFFLINE=1 .venv-tts/bin/python generate_voiceover.py --add-take [keys...]
+    LESSON=<slug> HF_HUB_OFFLINE=1 .venv-tts/bin/python generate_voiceover.py [--force] [--candidates N] [keys...]
+    LESSON=<slug> HF_HUB_OFFLINE=1 .venv-tts/bin/python generate_voiceover.py --add-take [keys...]
 
-Default: 1 take per new/changed clip, written to audio/cand/.
+Default: 1 take per new/changed clip, written to lessons/<slug>/audio/cand/.
 `verify_voiceover.py --pick` checks takes with Qwen3-ASR + the forced aligner,
-copies the best one to audio/<key>.wav, and lists failing clips in
-audio/retake.txt. `--add-take` then generates ONE extra take (next seed) for
+copies the best one to <audio>/<key>.wav, and lists failing clips in
+<audio>/retake.txt. `--add-take` then generates ONE extra take (next seed) for
 those clips only; render.sh repeats this up to 2 times.
 Clips whose text/voice/generation settings are unchanged are skipped.
 """
@@ -25,10 +25,8 @@ import soundfile as sf
 import torch
 from qwen_tts import Qwen3TTSModel
 
-from narration import INSTRUCT, LANGUAGE, NARRATION, SPEAKER
+from lesson import AUDIO, INSTRUCT, LANGUAGE, NARRATION, SPEAKER
 
-ROOT = Path(__file__).parent
-AUDIO = ROOT / "audio"
 CAND = AUDIO / "cand"
 MANIFEST = AUDIO / "manifest.json"
 MODEL_ID = os.environ.get("QWEN_TTS_MODEL", "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice")

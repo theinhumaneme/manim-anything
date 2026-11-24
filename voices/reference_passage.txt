@@ -1,0 +1,1 @@
+Here's a vending machine with exactly one button. Push it, and you might get a cheese snack, a polite message, or your coin back. How should the yellow light change? Judge for yourself: the usual measure is a timer, though it's a little boring. Thoughtful developers enjoy good choices, and now and then they toy with each cartridge, three times or not at all.

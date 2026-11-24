@@ -1,8 +1,12 @@
 """The State Pattern — narrated explainer (ManimCE + qwen-tts voiceover).
 
-Render one scene:   .venv/bin/manim -qm state_pattern.py S1Hook
-Render everything:  ./render.sh [l|m|h]
+Render one scene:   .venv/bin/manim -ql --disable_caching lessons/state-pattern/video.py S1Hook
+Render everything:  LESSON=state-pattern ./render.sh [l|m|h|k]
 """
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root: components.py, lesson.py
 from components import *
 
 # ═════════════════════════════════════════════════════════════════════

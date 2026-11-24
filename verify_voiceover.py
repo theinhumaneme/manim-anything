@@ -1,6 +1,6 @@
 """Check narration clips with Qwen3-ASR-1.7B (qwen-asr package).
 
-    HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py [--pick | --repick] [keys...]
+    LESSON=<slug> HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py [--pick | --repick] [keys...]
 
 --pick  : for clips with unpicked takes (audio/cand/), score only the new takes and copy the
           best one to audio/<key>.wav (updates manifest); failing clips -> audio/retake.txt.
@@ -31,7 +31,7 @@ import torch
 from qwen_asr import Qwen3ASRModel
 from qwen_asr.inference.qwen3_forced_aligner import Qwen3ForcedAligner
 
-from narration import NARRATION
+from lesson import AUDIO, NARRATION, NUMBERS as LESSON_NUMBERS
 
 MODEL_ID = "Qwen/Qwen3-ASR-1.7B"
 ALIGNER_ID = "Qwen/Qwen3-ForcedAligner-0.6B"
@@ -44,11 +44,11 @@ FUNCTION_WORDS = {"a", "an", "the", "to", "of", "and", "or", "in", "on", "at", "
 
 def significant(collapsed):
     return [w for w in collapsed if re.sub(r"[^a-z']", "", w.lower()) not in FUNCTION_WORDS]
-AUDIO = Path(__file__).parent / "audio"
 MANIFEST = AUDIO / "manifest.json"
 THRESHOLD = 0.97
 BATCH = 8
 NUMBERS = {"30": "thirty", "1994": "nineteen ninety four", "0": "zero", "1": "one", "2": "two", "3": "three"}
+NUMBERS.update(LESSON_NUMBERS)
 
 
 def resolve_model(model_id):
@@ -173,7 +173,7 @@ def main():
                 bad.append(k)
     print(f"\n{len(keys) - len(bad)}/{len(keys)} clips match the script (threshold {THRESHOLD}).")
     if bad:
-        print("Re-take with: .venv-tts/bin/python generate_voiceover.py --add-take " + " ".join(bad))
+        print("Re-take with: LESSON=<slug> .venv-tts/bin/python generate_voiceover.py --add-take " + " ".join(bad))
         return 1
     return 0
 

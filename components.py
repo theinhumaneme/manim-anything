@@ -1,4 +1,4 @@
-"""Shared building blocks for the State pattern video (ManimCE)."""
+"""Shared building blocks for the lesson videos (ManimCE). The active lesson comes from lesson.py."""
 from __future__ import annotations
 
 import html
@@ -15,8 +15,12 @@ from pygments import lex
 from pygments.lexers import JavaLexer
 from pygments.token import Token
 
+from lesson import AUDIO, NARRATION, SLUG
+
 ROOT = Path(__file__).parent
-AUDIO = ROOT / "audio"
+# Per-lesson Manim output (scene videos, text caches) unless --media_dir was given.
+if Path(config.media_dir).resolve() == Path("media").resolve():
+    config.media_dir = str(ROOT / "media" / SLUG)
 
 # ── Fonts ────────────────────────────────────────────────────────────
 for _f in sorted((ROOT / "fonts").glob("*.ttf")):
@@ -27,11 +31,13 @@ Text.set_default(font=FONT_TEXT)
 MarkupText.set_default(font=FONT_TEXT)
 
 # ── Palette ──────────────────────────────────────────────────────────
-# "Blueprint" theme: deep navy + faint drafting grid (see blueprint_background)
-BG = "#0E1A2B"
+# Theme: flat neutral slate, no grid. Chosen by a YouTube-compression test (dev/bgx): the faint
+# grid doubled background artifacts, and saturated dark navy compressed ~15% worse than slate.
+BG = os.environ.get("LESSON_BG", "#2A2F37")  # env override only for background experiments
 FG = "#EEF2F7"
-DIM = "#8FA3BF"
+DIM = "#9AA4B2"
 GRID = "#9CC3FF"
+GRID_ON = os.environ.get("LESSON_GRID", "0") == "1"  # grid off by default
 C_NOCOIN = "#58C4DD"
 C_HASCOIN = "#83C167"
 C_SOLDOUT = "#FF6F61"
@@ -40,9 +46,9 @@ C_MAINT = "#9A72AC"
 HILITE = "#FFE14D"     # transitions / emphasis
 WARN = "#FC6255"
 OK = "#83C167"
-CODE_BG = "#0A1322"
-CODE_STROKE = "#2A3F5C"
-PANEL = "#17263C"
+CODE_BG = "#1E2228"
+CODE_STROKE = "#3A414C"
+PANEL = "#343A44"
 
 STATE_COLORS = {
     "NoCoin": C_NOCOIN, "HasCoin": C_HASCOIN, "SoldOut": C_SOLDOUT, "Maintenance": C_MAINT,
@@ -192,11 +198,11 @@ class VendingMachine(VGroup):
     def __init__(self, with_slot=False, **kw):
         super().__init__(**kw)
         self.body = RoundedRectangle(width=3.2, height=4.6, corner_radius=0.22,
-                                     fill_color="#34425A", fill_opacity=1, stroke_color="#94A6C2", stroke_width=3)
+                                     fill_color="#3C434E", fill_opacity=1, stroke_color="#A3ACB9", stroke_width=3)
         self.lcd = Rectangle(width=2.8, height=0.5, fill_color="#0E2219", fill_opacity=1,
                              stroke_color="#4E6B5B", stroke_width=2).move_to(self.body.get_top() + DOWN * 0.45)
         self.lcd_text = self._lcd_text("READY")
-        self.glass = Rectangle(width=2.0, height=2.6, fill_color="#0D1826", fill_opacity=1,
+        self.glass = Rectangle(width=2.0, height=2.6, fill_color="#1F242B", fill_opacity=1,
                                stroke_color="#6C7A89", stroke_width=2)
         self.glass.next_to(self.lcd, DOWN, buff=0.2).align_to(self.lcd, LEFT)
         snacks = VGroup(*[
@@ -423,7 +429,7 @@ class TrafficLight(VGroup):
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        self.housing = RoundedRectangle(width=1.3, height=3.4, corner_radius=0.3, fill_color="#1E2836",
+        self.housing = RoundedRectangle(width=1.3, height=3.4, corner_radius=0.3, fill_color="#1F242B",
                                         fill_opacity=1, stroke_color="#777", stroke_width=3)
         self.pole = Rectangle(width=0.22, height=1.6, fill_color="#555", fill_opacity=1, stroke_width=0)
         self.pole.next_to(self.housing, DOWN, buff=0)
@@ -469,7 +475,7 @@ def blueprint_background(w, h):
     No vignette/gradient: smooth gradients band into visible rings after 8-bit + H.264.
     Baked into the camera background so FadeOut(self.mobjects) never touches it."""
     from PIL import Image
-    out = ROOT / "media" / f"bg_blueprint_flat_{BG[1:]}_{GRID[1:]}_{w}x{h}.png"
+    out = ROOT / "media" / f"bg_blueprint_flat_{BG[1:]}_{GRID[1:] if GRID_ON else "nogrid"}_{w}x{h}.png"
     if out.exists():
         return out
     out.parent.mkdir(exist_ok=True)
@@ -486,7 +492,7 @@ def blueprint_background(w, h):
     k = w / 1920
     minor = np.maximum(lines(xs, 0.5, 1.0 * k)[None, :], lines(ys, 0.5, 1.0 * k)[:, None])
     major = np.maximum(lines(xs, 2.0, 1.6 * k)[None, :], lines(ys, 2.0, 1.6 * k)[:, None])
-    alpha = np.maximum(minor * 0.035, major * 0.07)[..., None]
+    alpha = np.maximum(minor * 0.035, major * 0.07)[..., None] * (1.0 if GRID_ON else 0.0)
     img = base * (1 - alpha) + grid * alpha
     Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB").save(out)
     return out
@@ -507,7 +513,6 @@ class VoiceScene(Scene):
         info = self.manifest.get(key)
         start = self.renderer.time
         if info is None:  # no audio yet: estimate from word count
-            from narration import NARRATION
             duration = len(NARRATION[key].split()) / 2.6
         else:
             duration = info["duration"]
@@ -535,3 +540,90 @@ def title_card(text, sub=None):
     if sub:
         g.add(T(sub, 24, DIM))
     return g.arrange(DOWN, buff=0.3)
+
+
+# ── Code & token animation helpers (shared by code-smell lessons) ──────────
+# Moved from lessons/feature-envy and lessons/shotgun-surgery (byte-identical copies).
+# Lessons that define the same names after `from components import *` keep their own versions.
+
+def tok(cb: CodeBlock, line: int, needle: str, nth: int = 0) -> VGroup:
+    """Glyphs of `needle` on `line` (whitespace-free glyph indexing)."""
+    s = cb.src_lines[line]
+    pos = -1
+    for _ in range(nth + 1):
+        pos = s.index(needle, pos + 1)
+    start = sum(1 for ch in s[:pos] if not ch.isspace())
+    n = sum(1 for ch in needle if not ch.isspace())
+    return VGroup(*cb.lines[line][start:start + n])
+
+def tok_box(cb, line, needle, color=HILITE, nth=0, opacity=0.22, buff=0.04):
+    g = tok(cb, line, needle, nth)
+    return SurroundingRectangle(g, buff=buff, corner_radius=0.05, stroke_color=color, stroke_width=2.5,
+                                fill_color=color, fill_opacity=opacity)
+
+def tok_underline(cb, line, needle, color, nth=0, width=5):
+    g = tok(cb, line, needle, nth)
+    y = cb.text.get_top()[1] - (line + 1) * cb.line_h + 0.02
+    return Line([g.get_left()[0], y, 0], [g.get_right()[0], y, 0], stroke_color=color, stroke_width=width)
+
+def show_lines(cb, idx, shift=RIGHT * 0.2, lag=0.15):
+    return LaggedStart(*[FadeIn(cb.lines[i], shift=shift) for i in idx], lag_ratio=lag)
+
+def morph(scene, old, targets, run_time=1.4, extra=()):
+    """old CodeBlock -> one or more new blocks. targets: [(new, {old_line: new_line})].
+    Unmapped old lines fade out, unmapped new lines fade in; afterwards both blocks' loose
+    line groups are removed so nothing lingers as a ghost (LEARNINGS)."""
+    anims = []
+    used = set()
+    for k, (new, mapping) in enumerate(targets):
+        if k == 0:
+            anims.append(Transform(old.bg, new.bg))
+        else:
+            anims.append(FadeIn(new.bg))
+        for oi, ni in mapping.items():
+            anims.append(Transform(old.lines[oi], new.lines[ni]))
+            used.add(oi)
+        anims += [FadeIn(new.lines[i], shift=RIGHT * 0.2) for i in range(len(new.lines)) if i not in mapping.values()]
+    anims += [FadeOut(old.lines[i]) for i in range(len(old.lines)) if i not in used]
+    scene.play(*anims, *extra, run_time=run_time)
+    scene.remove(old, old.bg, old.text, *old.lines)
+    for new, _ in targets:
+        scene.remove(*new.lines)
+        scene.add(new)
+
+def chip(text, color, size=20, mono=True, fill=0.18, pad=0.16):
+    t = (C if mono else T)(text, size, color, weight=BOLD)
+    r = RoundedRectangle(width=t.width + 2 * pad + 0.1, height=t.height + 2 * pad, corner_radius=0.12)
+    r.set_fill(color, fill).set_stroke(color, 2.5)
+    return VGroup(r, t.move_to(r))
+
+def card(title, lines, color, width=4.6, size=20, title_mono=False):
+    head = (C if title_mono else T)(title, size + 4, color, weight=BOLD)
+    body = VGroup(*[T(l, size, FG) for l in lines]).arrange(DOWN, aligned_edge=LEFT, buff=0.14)
+    content = VGroup(head, body).arrange(DOWN, aligned_edge=LEFT, buff=0.2)
+    box = RoundedRectangle(width=max(width, content.width + 0.6), height=content.height + 0.5, corner_radius=0.15)
+    box.set_fill(PANEL, 1).set_stroke(color, 2.5)
+    content.move_to(box)
+    return VGroup(box, content)
+
+def arrow(a, b, color=GREY_B, width=3, buff=0.1, tip=0.18):
+    return Arrow(a, b, buff=buff, stroke_width=width, color=color, tip_length=tip, max_tip_length_to_length_ratio=0.3)
+
+def cross(size=34, color=WARN):
+    return C("✗", size, color, weight=BOLD)
+
+def check(size=34, color=OK):
+    return C("✓", size, color, weight=BOLD)
+
+def strike(mob, color=WARN, width=5):
+    return VGroup(Line(mob.get_corner(UL), mob.get_corner(DR), stroke_color=color, stroke_width=width),
+                  Line(mob.get_corner(DL), mob.get_corner(UR), stroke_color=color, stroke_width=width))
+
+def chip_alpha(c, o, fill=0.18):
+    """Fade a chip in/out of focus (set_opacity would make its fill solid, LEARNINGS)."""
+    return [c[0].animate.set_stroke(opacity=o).set_fill(opacity=fill * o), c[1].animate.set_opacity(o)]
+
+def framed(cb: CodeBlock, color):
+    """Tint a code panel's border with a class color."""
+    cb.bg.set_stroke(color, 3)
+    return cb

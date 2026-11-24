@@ -1,4 +1,4 @@
-# Learnings: State Pattern video (ManimCE + qwen-tts + qwen-asr)
+# Learnings: lesson videos (ManimCE + qwen-tts + qwen-asr)
 
 Errors hit while building this project, what caused them, and the fix that stuck.
 Read this before changing the pipeline or starting a similar video.
@@ -10,10 +10,11 @@ Read this before changing the pipeline or starting a similar video.
 ```
 narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 1 take/line + auto re-takes)
              ──► verify_voiceover.py --pick (.venv-asr, Qwen3-ASR 1.7B + ForcedAligner 0.6B)
-             ──► state_pattern.py scenes (.venv, ManimCE) ──► ffmpeg concat ──► StatePattern_<res>.mp4
+             ──► lessons/<slug>/video.py scenes (.venv, ManimCE) ──► ffmpeg concat ──► <slug>_<res>.mp4
 ```
 
-`./render.sh [l|m|h|k]` runs all of it (default `k` = 4K; test with `l`). Only changed narration lines are re-synthesized.
+Paths are per lesson (`lessons/<slug>/…`, `LESSON=<slug> ./render.sh`); the tables below
+were written for the State pattern lesson and still apply. `./render.sh [l|m|h|k]` runs all of it (default `k` = 4K; test with `l`). Only changed narration lines are re-synthesized.
 
 ---
 
@@ -69,7 +70,7 @@ narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 1 take/
 
 ## Output & review
 
-- **The stitched MP4 disappeared once** right after rendering (cause outside this pipeline: check Trash / sync tools). Recover in seconds by re-running the concat step from `media/videos/state_pattern/<res>/*.mp4`.
+- **The stitched MP4 disappeared once** right after rendering (cause outside this pipeline: check Trash / sync tools). Recover in seconds by re-running the concat step from `media/<slug>/videos/video/<res>/*.mp4`.
 - Visual QA: build contact sheets with `ffmpeg -vf "fps=1/N,scale=427:-1,tile=4x4"` per scene (from the 480p renders) and review them before the final render.
 - Poster frame for the site: pick the **title card**, not a fixed timestamp (00:00:20 or 00:00:44 landed on Scene 2). Grab 2–3 candidates, look, then export at 1920px wide.
 - Verify a "flat background" numerically: sample corner/center pixels of a 4K frame; all must match (`#0E1A2B` → RGB 14, 25, 42).
@@ -153,3 +154,168 @@ narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 1 take/
   cross-origin (dozens of bogus CSP errors, all diagrams "broken"). Stop the dev server, rebuild, check.
 - The YouTube iframe is `loading=lazy`: a full-page headless screenshot shows a blank box. To verify,
   scroll it into view and inspect the frame (it showed the "State Pattern Explainer" player).
+
+## Second lesson (Dynamic Dispatch): new gotchas
+
+| Problem | Cause | Fix |
+|---|---|---|
+| `AttributeError: … no attribute 'add_to_back'` | That's a `Mobject` method, not `Scene` | `self.bring_to_back(mob)` (used to tuck the guitar *behind* the box front) |
+| "Hidden" code comments were visible from the start | `self.remove(*glyph_groups)` does nothing when the glyphs live inside `code.text` | Hide by opacity: `hide_comments()` sets them to 0, `reveal(glyphs, color)` animates `set_fill(color, opacity=1)` |
+| A box lid swung through the code panel | `Rotate(lid, 110°)` about the hinge turned a 3-unit lid into a 3-unit pole | Lift-and-tilt (`shift` + small `rotate`) that stays in the box's footprint; compute later targets from `box.front`, not `box.get_top()` (the moved lid changes it) |
+| `set_color_by_t2c` after creation did nothing on a subtitle | `Text` colors are applied at construction | Pass `t2c=` when building the `Text` |
+| Long lines didn't fit the frame | JetBrains Mono at `font_size=20` ≈ 0.17 units/char; the frame is 14.2 units | Measure every `CODE_*` block first (`CodeBlock(code, s).width`) and pick sizes/layout from the numbers |
+| One clip failed 3 takes on "are" ("the types are fixed") | Natural contraction ("types're") → aligner 0 ms; transcript was 100% | Rephrase the line ("the list of types stays fixed") rather than loosen the verifier |
+| `BraceBetweenPoints` drew across the chips | Point order decides which side the brace faces | `Brace(group, DOWN, buff=…)` |
+| A Hugo dev server from another session was running | `check-page` needs a clean `public/` | Build to a scratch dir (`hugo --minify --gc --destination ../dev/checksite/public`), symlink `static/`, run `check-page.mjs` from there; don't stop someone else's server |
+
+First takes: 46/48 clean (96%), in line with the State lesson.
+
+## YouTube compression (background + master)
+
+Test: 10.5 s representative clip, rendered losslessly on 5 backgrounds, encoded as a CRF 23 (old) and
+CRF 12 master, then through VP9 at 4 Mbps and 1.5 Mbps (YouTube 1080p60 tiers). Error measured on
+background pixels across 6 frames (`dev/bgx/`).
+
+| Background | Background error (VP9 1.5 Mbps) | Worst 5% |
+|---|---|---|
+| navy + faint grid (old) | 0.215 | 1.67 |
+| navy, no grid | 0.102 | 0 |
+| ink `#141A21` | 0.091 | 0 |
+| charcoal `#1E1F22` | 0.092 | 0 |
+| **slate `#2A2F37` (chosen)** | **0.086** | 0 |
+
+- The **faint low-contrast grid was the main culprit** (about 2× the error): codecs smear fine,
+  barely-visible lines. Flat colors survive even 1.5 Mbps. Saturated dark blue costs about 15% more.
+- VMAF barely moved between backgrounds (text and diagrams dominate it). **Measure the background
+  pixels directly** when judging background artifacts.
+- The master was ~1 Mbps at 4K (Manim default CRF 23) with no color tags. Now `manim.cfg` sets CRF 16,
+  slow, tune animation, BT.709 (verified with ffprobe: `bt709`, `crf=16.0`).
+- Comparing tagged vs untagged files shows a uniform 1–2 level offset (color-tag interpretation),
+  which is not an artifact; tag everything BT.709.
+
+## Voice clone (first test)
+
+- Reference `voices/Voice Clone.wav`: content perfect (ASR matched the phoneme passage 1.0), but recorded
+  **~27 dB too quiet** (peak -33 dBFS, speech about -51 dBFS) with only **~22 dB speech-to-noise**.
+  A gain-only copy (`voices/me_ref.wav`, +30 dB) cloned **word-perfectly**, but the pauses carry the
+  boosted hiss: noise floor about -36 dBFS vs about -68 dBFS for the Aiden narration.
+- Fix at the source: raise the mic/interface **input gain** until peaks sit near -6 dBFS while recording
+  (a quieter room helps). Boosting afterwards raises the noise by the same amount.
+- `voices/clone_test.py` generates a 3-line test (`voices/test/clone_test.wav`) with the pipeline's
+  sampling and trim settings; check it with the ASR + aligner as for normal clips.
+- **Static removal (worked):** the static was mostly **low rumble (20–120 Hz)** plus broadband preamp
+  hiss and pure noise above 16 kHz. `voices/denoise_ref.py` (75 Hz high-pass, 11.5 kHz low-pass,
+  `noisereduce` stationary at strength **0.8**, noise profile from the quietest 10% of the clip)
+  raised the reference's speech-to-noise from **20 → 44 dB** with the voice level unchanged and the
+  transcript still 1.0. Clones from the cleaned reference: floor -39 → about -51 dBFS. A light second pass
+  on the generated clips (same filters, strength 0.7, profile from the clip's own pauses) brought
+  them to **-53…-64 dBFS** (Aiden: -64…-73). Clone takes still swallow words sometimes (2 of 4
+  `s7_e` takes), so keep the ASR + aligner re-take loop for cloned voices too.
+
+## Working alongside other sessions / theme changes
+
+- **Two Claude sessions edited shared files at once** (one refactoring `components.py` for per-lesson
+  paths, the other changing the theme in the same file). What kept it safe: each side announced which
+  files it would touch, used exact-match edits (a stale patch fails instead of overwriting), and
+  neither committed the other's work. Check `git diff` on shared files before re-rendering.
+- **A theme change after a render means re-rendering** at 480p to check contrast before trusting
+  earlier contact sheets. Dynamic Dispatch was re-checked on the slate theme; the State pattern still
+  needs a re-render.
+- **Theme in `CLAUDE.md` can lag behind the code.** The "blueprint" fixed style decision there was
+  superseded by the user-approved flat slate `#2A2F37`, no grid (`components.py`); update the doc
+  when the theme changes.
+- **Leftover pre-refactor output**: `media/videos/state_pattern/` is from before per-lesson media
+  dirs (`media/<slug>/`). It's gitignored and safe to delete.
+
+## Working practices
+
+- **Two Claude sessions can edit this repo at once** (one did the multi-lesson refactor while another
+  tuned the theme and voice). Before editing shared files (`components.py`, `render.sh`, voiceover
+  scripts, `CLAUDE.md`), check `git status` for unexpected changes and `ListAgents` for peers; message
+  the peer with exactly what you'll touch; use exact-match patches that fail rather than overwrite;
+  keep experiments under `dev/`; and leave commits to the user.
+- **Audio can't be heard by Claude.** Judge it by measurement (levels, noise floor, speech-to-noise
+  gap, band spectrum, ASR transcript, aligner word timing), then hand the user a short test file to
+  listen to before regenerating everything.
+- **Measure before fixing.** Background artifacts, mumbled words and static were each diagnosed with
+  a targeted test (background-pixel error, forced-aligner timing, band spectrum) before any change,
+  which avoided wrong fixes (e.g. blaming the navy color when the grid was the main cause).
+- **Reference passages:** verify phoneme coverage against the CMU Pronouncing Dictionary
+  (`voices/phoneme_check.py`), aiming for all 39 General American phonemes at least twice, and check
+  that every example word in the guide's table appears in the passage.
+- **Gain staging beats repair:** set the input gain while recording (peaks near -6 dBFS). Boosting a
+  quiet take raises the noise equally; denoising helps (20 → 44 dB) but can't fully match a clean
+  recording.
+- **Shell:** the default shell is **zsh**, where arrays are 1-indexed. Run multi-index loops with
+  `bash -c '…'`, and avoid unquoted globs that zsh reports as "no matches found".
+- Recording setup (Audacity settings, delivery, troubleshooting) lives in `voices/voice-clone-guide.md`.
+
+## Parallel lesson jobs (Builder, Strategy, Feature Envy, Shotgun Surgery)
+
+- **Two background jobs, two lessons each, worked.** All four lessons passed every check (narration
+  48/48, 46/46, 46/46, 49/49; 11–13 diagrams each; 0 CSP violations) with no shared-file conflicts,
+  thanks to `tools/with-lock.sh` (gpu, diagrams), isolated `--destination ../dev/site-<slug>` builds
+  with `SITE_PUBLIC`, and the shared-files-are-parent-only rule.
+- **Cost:** each job used ~400k tokens over ~45–70 min, and one hit the **5-hour usage limit**
+  mid-run. Its files were intact; the user resumed it after the reset and it finished. Expect this
+  when running two big jobs, and resume rather than relaunch.
+- **Narration lines the ASR check kept failing were reworded, not exempted:** "there are" (slurred),
+  spoken getter chains ("dot get…"), and "ten percent" (transcribed "10%"). Write code chains
+  and numbers in natural spoken form from the start, or add a `NUMBERS` spoken-form entry.
+- **Helper duplication:** both code-smell lessons copied ~100 lines of animation helpers (code
+  morphing, chips, token highlights) into their `video.py`. Per the new-lesson rule, move them into
+  `components.py` (a parent-only change) before more lessons copy them again.
+- **Shell gotchas while orchestrating:** zsh errors on globs with no matches ("no matches found");
+  `runpy.run_path(video.py)` needs `LESSON=<slug>` set and prints banner lines first, so take
+  `| tail -1` when reading `SCENES`.
+- **Root-level MP4s vanished again** (all `*_2160p60.mp4` and `*_480p15.mp4`). The site copies and
+  the 4K scene files in `media/` survived. Masters now live in `exports/`, and `tools/restitch.sh`
+  rebuilt four masters from their 4K scenes in seconds instead of re-rendering them.
+- **Helpers consolidated (done):** the 13 byte-identical helpers (`tok, tok_box, tok_underline,
+  show_lines, morph, chip, card, arrow, cross, check, strike, chip_alpha, framed`) moved to the end of
+  `components.py`. Proof that nothing changed: the most helper-heavy scene of each lesson, rendered at
+  480p before and after, was **frame-for-frame identical** (decoded-frame MD5s, 823 and 773 frames).
+  That's much cheaper than a full re-check, and existing 4K masters stay valid. Lessons that define
+  the same names after `from components import *` keep their own versions (local definitions win).
+- **Posters:** title-card subtitles can fade in late (Feature Envy at 2.5 s before the scene end
+  showed only the title), so the default offset is now **1.2 s before the end of the first scene**.
+  Still look at each poster.
+
+## Second parallel batch (Long Method, Large Class, Refused Bequest, Chain of Responsibility, Command, Template Method)
+
+- **Per-lesson READY messages** let 4K exports start as soon as each lesson passes, instead of after
+  all three of a job's lessons. If a job edits a lesson after READY, compare `video.py` /
+  `narration.py` mtimes with the 4K scene files: Large Class was fixed at 04:13 and its 4K scenes
+  rendered at 04:33, so no re-export was needed.
+- **The GPU lock is not a queue:** whichever waiting process grabs it next runs first (Large Class
+  exported before Long Method and Chain of Responsibility, although it was queued last).
+- **A Claude Code restart stops background jobs and shell tasks**, but a `render.sh` that was already
+  running kept going and held the gpu lock. Before resuming, find live renders (`ps -E` shows
+  `LESSON=`) and tell the job to wait for them instead of starting a duplicate.
+- More ASR-driven rewordings: "callers" was heard as "collars", "And five" as "n5", and "simply" was
+  swallowed. Avoid soft-consonant words in short clips, and say ordinals in full ("the fifth signal").
+- Manim: **`Tracker.remaining` is a property, not a method** (`v.remaining`, not `v.remaining()`).
+- Manim: **an updater-driven group's bounding box includes its hidden members.** Position the frame
+  or container before adding bars that start hidden, or the layout shifts.
+
+## Renderer choice: stay on Cairo (user decision)
+
+- Tested ManimCE's `--renderer=opengl` on State's S2TrafficLight. It **crashes with our `VoiceScene`**
+  (`OpenGLCamera` has no `pixel_width` / `background_image`). With a plain-color setup it ran, but
+  **slower than Cairo**: 8 s vs 5 s at 480p, and 36 s vs 22 s at 1080p60 under the same load. It also
+  **ignored the background color** (rendered black) and drew semi-transparent fills differently.
+- Why: macOS runs OpenGL through a deprecated Metal translation layer, every frame is read back for
+  encoding, and `render.sh` already renders all scenes in parallel on the 12 CPU cores with Cairo.
+- **Decision: don't switch renderers** (neither OpenGL nor ManimGL). Speed levers worth considering:
+  narrower locks (gpu only around TTS/ASR) and the x264 preset in `manim.cfg`.
+- **Code parity with escapes:** Java snippets containing `"\n"` must be written as `"\\n"` in
+  `video.py` so the *evaluated* string matches the outline. `dev/code_parity.py` compares source text
+  and misses this; `dev/code_parity_values.py` compares the evaluated strings.
+- **Diagram CSS check false positive (fixed):** `render-mermaid.mjs` warned "still has
+  CSS/foreignObject" on class diagrams with abstract methods, because `/style="/` matched
+  `font-style="italic"` (a plain, CSP-safe attribute). The check is now `\sstyle="`. **Lesson from
+  fixing it:** never put a trailing `// comment` inside an expression via an automated replace. It
+  swallowed `.test(svg)) {` and broke the script for a minute. Run `node --check` after every edit
+  to a shared script (it caught this).
+- Swallowed words keep clustering on **verbs at the end of short clauses** ("overrides", "writes"):
+  give them a following word or restructure the sentence.
