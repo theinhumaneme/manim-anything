@@ -67,6 +67,13 @@ const CLASSES = {
     nocoin: ['#E3F4FA', '#1E88A8', '#1B2A41'], hascoin: ['#E9F7EC', '#2E7D32', '#1B2A41'],
     soldout: ['#FDECEA', '#D84343', '#1B2A41'], maint: ['#F1EAF6', '#7B4FA0', '#1B2A41'],
     amber: ['#FFF6E0', '#C98A00', '#1B2A41'],
+    // dynamic-dispatch lesson: instruments + compile time (label) / run time (contents)
+    guitar: ['#FFF6E0', '#C98A00', '#1B2A41'], drum: ['#FDECEA', '#D84343', '#1B2A41'],
+    piano: ['#E3F4FA', '#1E88A8', '#1B2A41'], violin: ['#F1EAF6', '#7B4FA0', '#1B2A41'],
+    compile: ['#E8F0FF', '#3B6FD1', '#1B2A41'], runtime: ['#E9F7EC', '#2E7D32', '#1B2A41'],
+    // generic lesson palette (cyan, green, coral, amber, purple, blue): any lesson may use c1..c6
+    c1: ['#E3F4FA', '#1E88A8', '#1B2A41'], c2: ['#E9F7EC', '#2E7D32', '#1B2A41'], c3: ['#FDECEA', '#D84343', '#1B2A41'],
+    c4: ['#FFF6E0', '#C98A00', '#1B2A41'], c5: ['#F1EAF6', '#7B4FA0', '#1B2A41'], c6: ['#E8F0FF', '#3B6FD1', '#1B2A41'],
   },
   dark: {
     good: ['#16301F', '#83C167', '#EEF2F7'], bad: ['#3A1A1A', '#FF6F61', '#EEF2F7'],
@@ -75,6 +82,11 @@ const CLASSES = {
     nocoin: ['#10303A', '#58C4DD', '#EEF2F7'], hascoin: ['#16301F', '#83C167', '#EEF2F7'],
     soldout: ['#3A1A1A', '#FF6F61', '#EEF2F7'], maint: ['#2A1F35', '#9A72AC', '#EEF2F7'],
     amber: ['#33290F', '#F4B400', '#EEF2F7'],
+    guitar: ['#33290F', '#F4B400', '#EEF2F7'], drum: ['#3A1A1A', '#FF6F61', '#EEF2F7'],
+    piano: ['#10303A', '#58C4DD', '#EEF2F7'], violin: ['#2A1F35', '#9A72AC', '#EEF2F7'],
+    compile: ['#14243D', '#9CC3FF', '#EEF2F7'], runtime: ['#16301F', '#83C167', '#EEF2F7'],
+    c1: ['#10303A', '#58C4DD', '#EEF2F7'], c2: ['#16301F', '#83C167', '#EEF2F7'], c3: ['#3A1A1A', '#FF6F61', '#EEF2F7'],
+    c4: ['#33290F', '#F4B400', '#EEF2F7'], c5: ['#2A1F35', '#9A72AC', '#EEF2F7'], c6: ['#14243D', '#9CC3FF', '#EEF2F7'],
   },
 };
 const MAX_WIDTH = 900; // px; wider diagrams get scaled down to unreadable text in the article column
@@ -160,7 +172,8 @@ async function render(src, theme, outFile) {
     }));
     execFileSync(MMDC, ['-i', inFile, '-o', rawFile, '-c', cfgFile, '-b', 'transparent', '-q'], { stdio: 'pipe' });
     const svg = cssSafe(await bake(fs.readFileSync(rawFile, 'utf8')));
-    if (/<style|style="|<foreignObject/i.test(svg)) {
+    // \s before style=: font-style="italic" is a plain SVG attribute (CSP-safe), not inline CSS
+    if (/<style|\sstyle="|<foreignObject/i.test(svg)) {
       console.warn(`  ! ${path.basename(outFile)} still has CSS/foreignObject; check this diagram`);
     }
     const w = +(svg.match(/<svg[^>]*\swidth="(\d+)"/) || [])[1];

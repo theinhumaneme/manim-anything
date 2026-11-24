@@ -1,0 +1,3 @@
+[submodule "site/themes/doks-core"]
+	path = site/themes/doks-core
+	url = https://github.com/thuliteio/doks-core.git

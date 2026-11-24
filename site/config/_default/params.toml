@@ -13,7 +13,7 @@ mathEngine = "KaTeX" # "KaTeX" (default) or "MathJax"
 [social]
   twitter = "getdoks"
 
-# Doks (@thulite/doks-core)
+# Doks (doks-core submodule at themes/doks-core)
 [doks]
   # Color mode
   colorMode = "auto" # auto (default), light or dark

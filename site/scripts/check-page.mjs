@@ -1,10 +1,10 @@
 // Serve public/ with the real headers from static/_headers ("/*" block) and load a page in
 // headless Chrome: reports CSP violations, broken images, and saves light/dark screenshots.
-// Usage: node scripts/check-page.mjs /blog/patterns/state-pattern/ out-prefix
+// Usage: [SITE_PUBLIC=<built dir>] node scripts/check-page.mjs /blog/patterns/state-pattern/ out-prefix
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 import puppeteer from 'puppeteer';
 const [route = '/', prefix = 'page'] = process.argv.slice(2);
-const root = path.resolve('public');
+const root = path.resolve(process.env.SITE_PUBLIC || 'public'); // SITE_PUBLIC: per-job build dir for parallel work
 const headers = {}; let inAll = false;
 for (const line of fs.readFileSync('static/_headers', 'utf8').split('\n')) {
   if (/^\S/.test(line)) inAll = line.trim() === '/*';

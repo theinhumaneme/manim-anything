@@ -14,7 +14,7 @@
 
 ## data
 [[mounts]]
-  source = "node_modules/@thulite/doks-core/data"
+  source = "themes/doks-core/data"
   target = "data"
 
 [[mounts]]
@@ -28,7 +28,7 @@
 
 [[mounts]]
   files = ['! home.html']
-  source = "node_modules/@thulite/doks-core/layouts"
+  source = "themes/doks-core/layouts"
   target = "layouts"
 
 [[mounts]]
@@ -49,7 +49,7 @@
 
 ## i18n
 [[mounts]]
-  source = "node_modules/@thulite/doks-core/i18n"
+  source = "themes/doks-core/i18n"
   target = "i18n"
 
 [[mounts]]
@@ -58,7 +58,7 @@
 
 ## archetypes
 [[mounts]]
-  source = "node_modules/@thulite/doks-core/archetypes"
+  source = "themes/doks-core/archetypes"
   target = "archetypes"
 
 [[mounts]]
@@ -71,7 +71,7 @@
   target = "assets"
 
 [[mounts]]
-  source = "node_modules/@thulite/doks-core/assets"
+  source = "themes/doks-core/assets"
   target = "assets"
 
 [[mounts]]
@@ -92,7 +92,7 @@
 
 ## static
 [[mounts]]
-  source = "node_modules/@thulite/doks-core/static"
+  source = "themes/doks-core/static"
   target = "static"
 
 [[mounts]]
