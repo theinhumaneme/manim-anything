@@ -119,3 +119,9 @@ narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 3 takes
   (`netlify.toml`) still pins Hugo 0.156 and doesn't install Dart Sass: update before deploying.
 - Dart Sass via Homebrew needs the third-party `dart-lang/dart` tap (user's call), so don't add taps
   or binaries to system PATH dirs without asking.
+
+## Render efficiency
+
+- Several full-video re-renders this session ran at 1080p/4K just to check small fixes. Rule (user):
+  **all testing at 480p** (`-ql`, `./render.sh l`), and **one final 4K export** (`./render.sh`) at the
+  end. 4K costs about 8× the 480p render time and adds nothing to a layout/timing check.

@@ -201,9 +201,12 @@ narration.py ─► generate_voiceover.py (.venv-tts) ─► verify_voiceover.py
 Commands:
 
 ```bash
-./render.sh                         # final: 4K 2160p60 (DEFAULT, for publishing)
-./render.sh h                       # 1080p60 (only if the user asked for a 1080p copy)
-./render.sh m                       # 720p preview (fast, for iteration / visual QA)
+# Iterate LOW, export HIGH once:
+.venv/bin/manim -ql --disable_caching state_pattern.py S3NaiveSwitch   # one scene, 480p15 (seconds)
+./render.sh l                       # whole video at 480p15: all testing / visual QA / sync checks
+./render.sh m                       # 720p30: optional check of fine detail (small text, thin lines)
+./render.sh                         # FINAL export only: 4K 2160p60 (default), once everything passes
+./render.sh h                       # 1080p60 copy, only if the user asked for one
 VOICE_DEBUG=1 .venv/bin/manim -ql state_pattern.py S7DocumentWorkflow   # sync timing per clip
 HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py               # re-check all clips
 ```
@@ -216,7 +219,10 @@ HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py               # re-che
   in `components.py`). The LCD display widget stays monospace.
 - **Theme**: "blueprint": **flat, constant** navy `#0E1A2B` + faint drafting grid, baked into the
   camera background. **No gradients or vignettes** (they band into visible ovals after encoding).
-- **Resolution**: final renders are **4K (2160p60) by default**; ask whether a 1080p copy is also needed.
+- **Resolution**: **test at low resolution, export the final in 4K.** Every iteration (layout fixes,
+  timing, re-checks after an edit) uses `-ql` / `./render.sh l` (480p15). The single final export
+  is 4K 2160p60 (`./render.sh`); ask whether a 1080p copy is also needed. Never use 4K (or 1080p)
+  to check a change: it costs about 8× the render time of 480p with nothing gained.
 - **Colors**: each state/concept keeps one color everywhere; yellow `#FFE14D` = transitions/emphasis.
 - Code examples in **Java** unless the user picks another language.
 
@@ -225,10 +231,12 @@ HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py               # re-che
 1. `manim-composer` skill → `scenes.md` (from the outline). Then `manimce-best-practices` for code.
 2. Write `narration.py` keys that match scene blocks; animate inside `with self.voice(key) as v:`
    using `self.wait_until(v, frac)` so visuals land on the spoken words.
-3. Visual QA **before** the final render: low-quality render, then per-scene contact sheets
-   (`ffmpeg -vf "fps=1/N,scale=427:-1,tile=4x4"`) and look for overlaps, clipping, hidden text.
-4. Final `./render.sh` (4K), plus `./render.sh h` only if the user wants 1080p. If both outputs
-   were requested, copy the render into `site/static/videos/` for the local player (§2).
+3. Iterate at **480p only**: render changed scenes with `-ql`, build per-scene contact sheets
+   (`ffmpeg -vf "fps=1/N,scale=427:-1,tile=4x4"`), look for overlaps, clipping and hidden text,
+   fix, repeat. Show the user low-res previews when they need to judge something.
+4. When everything passes (and the user is happy), run the **one final export** `./render.sh`
+   (4K), plus `./render.sh h` only if the user wants 1080p. If both outputs were requested, copy
+   the render into `site/static/videos/` for the local player (§2).
 
 ### Current limitation: single-lesson scripts
 
