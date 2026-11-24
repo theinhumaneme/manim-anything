@@ -1,0 +1,9 @@
+.env
+.netlify
+.hugo_build.lock
+node_modules
+public
+resources
+
+# Local test videos (production videos are hosted on YouTube)
+static/videos/

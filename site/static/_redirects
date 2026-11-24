@@ -1,0 +1,6 @@
+# Cloudflare Pages redirect rules.
+# Hugo copies this file to public/_redirects at build time.
+# Docs: https://developers.cloudflare.com/pages/configuration/redirects/
+
+# Serve the custom 404 page for any unmatched path.
+/*  /404/  404

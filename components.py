@@ -1,0 +1,537 @@
+"""Shared building blocks for the State pattern video (ManimCE)."""
+from __future__ import annotations
+
+import html
+import json
+import os
+import re
+from contextlib import contextmanager
+from pathlib import Path
+
+import manimpango
+import numpy as np
+from manim import *
+from pygments import lex
+from pygments.lexers import JavaLexer
+from pygments.token import Token
+
+ROOT = Path(__file__).parent
+AUDIO = ROOT / "audio"
+
+# ── Fonts ────────────────────────────────────────────────────────────
+for _f in sorted((ROOT / "fonts").glob("*.ttf")):
+    manimpango.register_font(str(_f))
+FONT_TEXT = "Open Sans"        # regular content
+FONT_CODE = "JetBrains Mono"   # code only
+Text.set_default(font=FONT_TEXT)
+MarkupText.set_default(font=FONT_TEXT)
+
+# ── Palette ──────────────────────────────────────────────────────────
+# "Blueprint" theme: deep navy + faint drafting grid (see blueprint_background)
+BG = "#0E1A2B"
+FG = "#EEF2F7"
+DIM = "#8FA3BF"
+GRID = "#9CC3FF"
+C_NOCOIN = "#58C4DD"
+C_HASCOIN = "#83C167"
+C_SOLDOUT = "#FF6F61"
+C_AMBER = "#F4B400"
+C_MAINT = "#9A72AC"
+HILITE = "#FFE14D"     # transitions / emphasis
+WARN = "#FC6255"
+OK = "#83C167"
+CODE_BG = "#0A1322"
+CODE_STROKE = "#2A3F5C"
+PANEL = "#17263C"
+
+STATE_COLORS = {
+    "NoCoin": C_NOCOIN, "HasCoin": C_HASCOIN, "SoldOut": C_SOLDOUT, "Maintenance": C_MAINT,
+}
+
+# Monokai-ish token colors
+_TOK = {
+    Token.Keyword: "#F92672", Token.Keyword.Type: "#66D9EF", Token.Keyword.Declaration: "#66D9EF",
+    Token.Name.Class: "#A6E22E", Token.Name.Function: "#A6E22E", Token.Name.Decorator: "#A6E22E",
+    Token.Literal.String: "#E6DB74", Token.Literal.Number: "#AE81FF", Token.Comment: "#7F93AD",
+    Token.Operator: "#F92672", Token.Name.Constant: "#AE81FF",
+}
+
+
+def _tok_color(ttype):
+    while ttype is not None:
+        if ttype in _TOK:
+            return _TOK[ttype]
+        ttype = ttype.parent
+    return "#F8F8F2"
+
+
+def T(text, size=28, color=FG, mono=False, **kw):
+    """Regular text (Inter). mono=True switches to the code font."""
+    return Text(text, font_size=size, color=color, font=FONT_CODE if mono else FONT_TEXT, **kw)
+
+
+def C(text, size=28, color=FG, **kw):
+    """Code-ish text: identifiers, calls, snippets (JetBrains Mono)."""
+    return T(text, size, color, mono=True, **kw)
+
+
+def A(text, size=28, color=FG, **kw):
+    """Auto: code font if the string looks like code."""
+    return T(text, size, color, mono=bool(re.search(r'[=+"();{}]', text)), **kw)
+
+
+# ── Code blocks ──────────────────────────────────────────────────────
+class CodeBlock(VGroup):
+    """Syntax-highlighted Java rendered as one MarkupText (exact monospace layout),
+    with per-line access via `.lines[i]` (VGroups of glyphs).
+    """
+
+    def __init__(self, code: str, font_size=22, bg=True, pad=0.3, upper_idents=True, **kw):
+        super().__init__(**kw)
+        code = code.strip("\n")
+        self.src_lines = code.split("\n")
+        markup = []
+        for ttype, val in lex(code, JavaLexer()):
+            if val == "":
+                continue
+            color = _tok_color(ttype)
+            if upper_idents and ttype in Token.Name and val.isupper() and len(val) > 1:
+                color = "#AE81FF"  # constants like NO_COIN
+            parts = val.split("\n")
+            for j, p in enumerate(parts):
+                if p:
+                    markup.append(f'<span foreground="{color}">{html.escape(p, quote=False)}</span>')
+                if j < len(parts) - 1:
+                    markup.append("\n")
+        body = "".join(markup)
+        self.text = MarkupText(
+            f'<span font_features="liga=0,calt=0">{body}</span>', font_size=font_size, line_spacing=0.9,
+            font=FONT_CODE,
+        )
+        # Split glyphs per line (MarkupText drops whitespace glyphs).
+        glyphs = list(self.text.submobjects)
+        counts = [sum(1 for ch in ln if not ch.isspace()) for ln in self.src_lines]
+        if sum(counts) != len(glyphs):  # fallback: no per-line access
+            counts = None
+        self.lines = VGroup()
+        idx = 0
+        top = self.text.get_top()[1]
+        lh = self.text.height / max(1, len(self.src_lines))
+        for i, ln in enumerate(self.src_lines):
+            if counts is None:
+                g = VGroup()
+            else:
+                g = VGroup(*glyphs[idx: idx + counts[i]])
+                idx += counts[i]
+            if len(g) == 0:  # keep a positional anchor for blank lines
+                g = VGroup(Dot(radius=0.001, fill_opacity=0).move_to(
+                    [self.text.get_left()[0], top - (i + 0.5) * lh, 0]))
+            self.lines.add(g)
+        self.char_w = self.text.width / max(len(ln.rstrip()) for ln in self.src_lines)
+        self.line_h = lh
+        if bg:
+            self.bg = SurroundingRectangle(
+                self.text, buff=pad, corner_radius=0.15, fill_color=CODE_BG, fill_opacity=1,
+                stroke_color=CODE_STROKE, stroke_width=2,
+            )
+            self.add(self.bg)
+        else:
+            self.bg = None
+        self.add(self.text)
+
+    def find(self, needle: str) -> list[int]:
+        return [i for i, ln in enumerate(self.src_lines) if needle in ln]
+
+    def line_box(self, i, color=HILITE, opacity=0.18, j=None):
+        """Full-width highlight rectangle behind lines i..j (inclusive)."""
+        j = i if j is None else j
+        grp = VGroup(*[self.lines[k] for k in range(i, j + 1)])
+        left = self.text.get_left()[0] - 0.12
+        right = self.text.get_right()[0] + 0.12
+        top = grp.get_top()[1] + 0.07
+        bot = grp.get_bottom()[1] - 0.07
+        # normalise to line grid height
+        h = max(bot - top, -(j - i + 1) * self.line_h * 0.95)
+        r = Rectangle(width=right - left, height=abs(top - bot) if abs(top - bot) > 0.1 else self.line_h,
+                      fill_color=color, fill_opacity=opacity, stroke_width=0)
+        r.move_to([(left + right) / 2, (top + bot) / 2, 0])
+        return r
+
+
+def morph_code(old: CodeBlock, new: CodeBlock, mapping: dict[int, int], new_color=WARN, run_time=1.2):
+    """Animate old -> new. mapping: old line idx -> new line idx. Unmapped new lines fade in
+    with a colored flash. Returns (animations, cleanup) where cleanup swaps in `new`."""
+    anims = []
+    if old.bg is not None and new.bg is not None:
+        anims.append(Transform(old.bg, new.bg))
+    for oi, ni in mapping.items():
+        anims.append(Transform(old.lines[oi], new.lines[ni]))
+    added = [i for i in range(len(new.lines)) if i not in mapping.values()]
+    flashes = VGroup(*[new.line_box(i, color=new_color, opacity=0.35) for i in added])
+    for i in added:
+        anims.append(FadeIn(new.lines[i], shift=RIGHT * 0.3))
+    anims.append(FadeIn(flashes))
+    return AnimationGroup(*anims, run_time=run_time), flashes
+
+
+def version_code(lines_with_tags, version):
+    return "\n".join(t for t, tag in lines_with_tags if tag <= version)
+
+
+def version_mapping(lines_with_tags, v_old, v_new):
+    old_idx = [i for i, (_, tag) in enumerate(lines_with_tags) if tag <= v_old]
+    new_idx = [i for i, (_, tag) in enumerate(lines_with_tags) if tag <= v_new]
+    return {old_idx.index(g): new_idx.index(g) for g in old_idx}
+
+
+# ── Vending machine ──────────────────────────────────────────────────
+SNACK_COLORS = [C_SOLDOUT, C_AMBER, C_NOCOIN, C_HASCOIN, C_MAINT, "#F28FAD", C_AMBER, C_NOCOIN, C_SOLDOUT]
+
+
+class VendingMachine(VGroup):
+    def __init__(self, with_slot=False, **kw):
+        super().__init__(**kw)
+        self.body = RoundedRectangle(width=3.2, height=4.6, corner_radius=0.22,
+                                     fill_color="#34425A", fill_opacity=1, stroke_color="#94A6C2", stroke_width=3)
+        self.lcd = Rectangle(width=2.8, height=0.5, fill_color="#0E2219", fill_opacity=1,
+                             stroke_color="#4E6B5B", stroke_width=2).move_to(self.body.get_top() + DOWN * 0.45)
+        self.lcd_text = self._lcd_text("READY")
+        self.glass = Rectangle(width=2.0, height=2.6, fill_color="#0D1826", fill_opacity=1,
+                               stroke_color="#6C7A89", stroke_width=2)
+        self.glass.next_to(self.lcd, DOWN, buff=0.2).align_to(self.lcd, LEFT)
+        snacks = VGroup(*[
+            RoundedRectangle(width=0.42, height=0.55, corner_radius=0.08, fill_color=c, fill_opacity=1,
+                             stroke_color=WHITE, stroke_width=1) for c in SNACK_COLORS
+        ]).arrange_in_grid(3, 3, buff=(0.18, 0.25)).move_to(self.glass)
+        self.snacks = snacks
+        right_x = (self.glass.get_right()[0] + self.body.get_right()[0]) / 2
+        self.slot = RoundedRectangle(width=0.14, height=0.5, corner_radius=0.05, fill_color="#111",
+                                     fill_opacity=1, stroke_color="#AAB", stroke_width=1.5)
+        self.slot.move_to([right_x, self.glass.get_top()[1] - 0.45, 0])
+        self.slot_label = T("COIN", 10, DIM, weight=BOLD).next_to(self.slot, DOWN, buff=0.08)
+        self.button = Circle(radius=0.27, fill_color="#E0503F", fill_opacity=1, stroke_color=WHITE, stroke_width=2)
+        self.button.move_to([right_x, self.glass.get_center()[1] - 0.35, 0])
+        self.tray = RoundedRectangle(width=2.0, height=0.55, corner_radius=0.08, fill_color="#111",
+                                     fill_opacity=1, stroke_color="#6C7A89", stroke_width=2)
+        self.tray.next_to(self.glass, DOWN, buff=0.25)
+        self.ret = RoundedRectangle(width=0.62, height=0.4, corner_radius=0.06, fill_color="#111",
+                                    fill_opacity=1, stroke_color="#6C7A89", stroke_width=2)
+        self.ret.move_to([right_x, self.tray.get_center()[1], 0])
+        self.add(self.body, self.lcd, self.lcd_text, self.glass, self.snacks, self.slot, self.slot_label,
+                 self.button, self.tray, self.ret)
+        self.cart_slot = None
+        if with_slot:
+            self.cart_slot = VGroup(
+                Rectangle(width=2.0, height=1.1, stroke_color="#8A93A6", stroke_width=3,
+                          fill_color="#15171B", fill_opacity=1),
+            )
+            self.cart_slot.next_to(self.body, RIGHT, buff=0).shift(UP * 0.2)
+            lbl = T("state", 18, DIM).next_to(self.cart_slot, UP, buff=0.1)
+            self.cart_slot.add(lbl)
+            self.add_to_back(self.cart_slot)
+
+    def _lcd_text(self, s, color="#7CFC9A"):
+        k = self.lcd.width / 2.8  # machine scale factor
+        t = C(s, 20, color, weight=BOLD).scale(k)  # LCD display keeps a monospace look
+        if t.width > self.lcd.width - 0.2 * k:
+            t.scale_to_fit_width(self.lcd.width - 0.2 * k)
+        return t.move_to(self.lcd)
+
+    def set_lcd(self, s, color="#7CFC9A"):
+        new = self._lcd_text(s, color)
+        return Transform(self.lcd_text, new)
+
+    def press(self):
+        # One animation that goes there and back, so the button always ends at
+        # its original size/color (chained .animate calls would compound).
+        return self.button.animate(rate_func=there_and_back, run_time=0.35).scale(0.8).set_fill("#FF8A75")
+
+    def coin_in(self, coin):
+        start = coin.get_center()
+        end = self.slot.get_center()
+        path = ArcBetweenPoints(start, end, angle=-PI / 3)
+        return Succession(MoveAlongPath(coin, path, run_time=0.9), FadeOut(coin, scale=0.3, run_time=0.25))
+
+    def dispense(self, idx=4):
+        src = self.snacks[idx]
+        snack = src.copy()
+        anim = Succession(
+            snack.animate(run_time=0.7, rate_func=rush_into).move_to(self.tray.get_center()),
+            Wiggle(snack, scale_value=1.05, run_time=0.4),
+        )
+        return snack, anim
+
+    def sold_out(self):
+        return self.snacks.animate.set_fill(GREY_D).set_stroke(GREY_B)
+
+    def slot_center(self):
+        return self.cart_slot[0].get_center()
+
+
+def make_coin():
+    c = Circle(radius=0.17, fill_color="#E8B931", fill_opacity=1, stroke_color="#FFE28A", stroke_width=2)
+    return VGroup(c, T("¢", 18, "#6B4E00", weight=BOLD).move_to(c))
+
+
+# ── Cartridges ───────────────────────────────────────────────────────
+class Cartridge(VGroup):
+    def __init__(self, label, color, width=1.9, height=0.95, size=18, mono=True, **kw):
+        super().__init__(**kw)
+        self.color = color
+        self.shell = RoundedRectangle(width=width, height=height, corner_radius=0.12, fill_color=color,
+                                      fill_opacity=0.25, stroke_color=color, stroke_width=3)
+        pins = VGroup(*[Rectangle(width=0.06, height=0.14, fill_color="#C9A227", fill_opacity=1, stroke_width=0)
+                        for _ in range(6)]).arrange(DOWN, buff=0.03)
+        pins.scale_to_fit_height(height * 0.7).next_to(self.shell.get_left(), RIGHT, buff=0.08)
+        self.label = T(label, size, color, mono=mono, weight=BOLD)
+        if self.label.width > width - 0.45:
+            self.label.scale_to_fit_width(width - 0.45)
+        self.label.move_to(self.shell).shift(RIGHT * 0.1)
+        self.add(self.shell, pins, self.label)
+
+
+# ── State diagrams ───────────────────────────────────────────────────
+def _rot(v, a):
+    c, s = np.cos(a), np.sin(a)
+    return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1], 0])
+
+
+class StateDiagram(VGroup):
+    """nodes: {name: (pos, color, label)}, edges: [(src, dst, label, angle)]"""
+
+    def __init__(self, nodes, edges, r=0.6, node_size=18, edge_size=16, label_buff=0.28, **kw):
+        super().__init__(**kw)
+        self.r = r
+        self.nodes = {}
+        self.node_group = VGroup()
+        for name, (pos, color, label) in nodes.items():
+            c = Circle(radius=r, stroke_color=color, stroke_width=4, fill_color=color, fill_opacity=0.12)
+            t = T(label, node_size, color, weight=BOLD)
+            if t.width > 2 * r * 0.9:
+                t.scale_to_fit_width(2 * r * 0.9)
+            g = VGroup(c, t).move_to(np.array(pos))
+            g.color_ = color
+            self.nodes[name] = g
+            self.node_group.add(g)
+        self.edges = {}
+        self.edge_labels = {}
+        self.edge_group = VGroup()
+        for src, dst, label, angle in edges:
+            a = self.nodes[src][0].get_center()
+            b = self.nodes[dst][0].get_center()
+            u = (b - a) / np.linalg.norm(b - a)
+            start = a + r * _rot(u, -angle / 2)
+            end = b - r * _rot(u, angle / 2)
+            if abs(angle) < 1e-3:
+                arr = Arrow(start, end, buff=0, stroke_width=3, color=GREY_B, max_tip_length_to_length_ratio=0.12)
+            else:
+                arr = CurvedArrow(start, end, angle=angle, stroke_width=3, color=GREY_B, tip_length=0.2)
+            mid = arr.point_from_proportion(0.5)
+            normal = _rot(u, -PI / 2) if angle >= 0 else _rot(u, PI / 2)
+            if abs(angle) < 1e-3:
+                normal = _rot(u, PI / 2)
+            lbl = T(label, edge_size, GREY_A, mono="(" in label) if label else VGroup()
+            if label:
+                lbl.move_to(mid + normal * (label_buff + 0.5 * max(lbl.height, lbl.width * abs(normal[0]) * 0.5)))
+            key = (src, dst, label)
+            self.edges[key] = arr
+            self.edge_labels[key] = lbl
+            self.edge_group.add(VGroup(arr, lbl))
+        self.ring = Circle(radius=r + 0.12, stroke_color=HILITE, stroke_width=5)
+        self.add(self.edge_group, self.node_group)
+        self.current = None
+
+    def edge(self, src, dst, label=None):
+        for (s, d, l), arr in self.edges.items():
+            if s == src and d == dst and (label is None or l == label):
+                return arr, self.edge_labels[(s, d, l)]
+        raise KeyError((src, dst, label))
+
+    def enter(self, name):
+        """Place the highlight ring on a node (returns animation)."""
+        self.current = name
+        self.ring.move_to(self.nodes[name])
+        return AnimationGroup(Create(self.ring), self.nodes[name][0].animate.set_fill(opacity=0.35))
+
+    def goto(self, dst, label=None, run_time=1.0):
+        src = self.current
+        arr, _ = self.edge(src, dst, label)
+        flash = arr.copy().set_stroke(HILITE, width=7)
+        if hasattr(flash, "tip"):
+            flash.tip.set_fill(HILITE)
+        anims = AnimationGroup(
+            ShowPassingFlash(flash, time_width=0.8, run_time=run_time * 0.8),
+            self.ring.animate(run_time=run_time).move_to(self.nodes[dst]),
+            self.nodes[src][0].animate(run_time=run_time).set_fill(opacity=0.12),
+            self.nodes[dst][0].animate(run_time=run_time).set_fill(opacity=0.35),
+        )
+        self.current = dst
+        return anims
+
+
+# ── UML ──────────────────────────────────────────────────────────────
+class UMLClass(VGroup):
+    def __init__(self, name, members=(), color=FG, stereotype=None, width=None, size=20, **kw):
+        super().__init__(**kw)
+        title = VGroup()
+        if stereotype:
+            title.add(C(f"«{stereotype}»", size - 6, DIM))
+        title.add(C(name, size, color, weight=BOLD))
+        title.arrange(DOWN, buff=0.06)
+        mems = VGroup(*[C(m, size - 5, GREY_A) for m in members]).arrange(DOWN, aligned_edge=LEFT, buff=0.1)
+        w = width or max(title.width, mems.width if len(mems) else 0) + 0.5
+        top_h = title.height + 0.3
+        bot_h = (mems.height + 0.3) if len(mems) else 0.25
+        box = Rectangle(width=w, height=top_h + bot_h, stroke_color=color, stroke_width=3,
+                        fill_color=PANEL, fill_opacity=1)
+        title.move_to(box.get_top() + DOWN * top_h / 2)
+        div = Line(box.get_left() + DOWN * top_h + UP * box.height / 2,
+                   box.get_right() + DOWN * top_h + UP * box.height / 2, stroke_color=color, stroke_width=2)
+        if len(mems):
+            mems.next_to(div, DOWN, buff=0.15).align_to(box, LEFT).shift(RIGHT * 0.22)
+        self.box, self.title, self.members = box, title, mems
+        self.add(box, div, title, mems)
+
+
+def inherit_arrow(child, parent, color=GREY_B, dashed=True):
+    start = child.get_top()
+    end = parent.get_bottom()
+    tri_h = 0.25
+    direction = (end - start) / np.linalg.norm(end - start)
+    base = end - direction * tri_h
+    line_cls = DashedLine if dashed else Line
+    line = line_cls(start, base, stroke_color=color, stroke_width=3)
+    perp = _rot(direction, PI / 2) * 0.15
+    tri = Polygon(end, base + perp, base - perp, stroke_color=color, stroke_width=3,
+                  fill_color=BG, fill_opacity=1)
+    return VGroup(line, tri)
+
+
+def has_arrow(owner, target, color=GREY_B):
+    start = owner.get_right()
+    end = target.get_left()
+    d = (end - start) / np.linalg.norm(end - start)
+    diamond = Square(side_length=0.22, stroke_color=color, stroke_width=3, fill_color=BG,
+                     fill_opacity=1).rotate(PI / 4).move_to(start + d * 0.16)
+    arr = Arrow(start + d * 0.31, end, buff=0, stroke_width=3, color=color, tip_length=0.2)
+    return VGroup(arr, diamond)
+
+
+# ── Traffic light ────────────────────────────────────────────────────
+class TrafficLight(VGroup):
+    COLORS = {"red": "#FF4D4D", "yellow": "#FFD23F", "green": "#3DDC84"}
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.housing = RoundedRectangle(width=1.3, height=3.4, corner_radius=0.3, fill_color="#1E2836",
+                                        fill_opacity=1, stroke_color="#777", stroke_width=3)
+        self.pole = Rectangle(width=0.22, height=1.6, fill_color="#555", fill_opacity=1, stroke_width=0)
+        self.pole.next_to(self.housing, DOWN, buff=0)
+        self.lamps = {}
+        lamps = VGroup()
+        for name in ["red", "yellow", "green"]:
+            c = Circle(radius=0.42, fill_color=self.COLORS[name], fill_opacity=0.15,
+                       stroke_color=self.COLORS[name], stroke_width=2)
+            self.lamps[name] = c
+            lamps.add(c)
+        lamps.arrange(DOWN, buff=0.18).move_to(self.housing)
+        self.add(self.pole, self.housing, lamps)
+        self.on = None
+
+    def turn_on(self, name, run_time=0.4):
+        anims = [self.lamps[name].animate.set_fill(opacity=1)]
+        if self.on and self.on != name:
+            anims.append(self.lamps[self.on].animate.set_fill(opacity=0.15))
+        self.on = name
+        return AnimationGroup(*anims, run_time=run_time)
+
+
+# ── Narrated scene base ──────────────────────────────────────────────
+class Tracker:
+    def __init__(self, scene, duration, start):
+        self.scene, self.duration, self.start = scene, duration, start
+
+    @property
+    def elapsed(self):
+        return self.scene.renderer.time - self.start
+
+    @property
+    def remaining(self):
+        return max(0.0, self.duration - self.elapsed)
+
+    def until(self, frac):
+        """Seconds left until `frac` of the clip has played (min 0.05)."""
+        return max(0.05, frac * self.duration - self.elapsed)
+
+
+def blueprint_background(w, h):
+    """Flat navy background PNG with a faint drafting grid (0.5u minor / 2u major).
+    No vignette/gradient: smooth gradients band into visible rings after 8-bit + H.264.
+    Baked into the camera background so FadeOut(self.mobjects) never touches it."""
+    from PIL import Image
+    out = ROOT / "media" / f"bg_blueprint_flat_{BG[1:]}_{GRID[1:]}_{w}x{h}.png"
+    if out.exists():
+        return out
+    out.parent.mkdir(exist_ok=True)
+    hexrgb = lambda c: np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float32)
+    base, grid = hexrgb(BG), hexrgb(GRID)
+    ppu = w / config.frame_width
+    xs = (np.arange(w) + 0.5 - w / 2) / ppu
+    ys = (np.arange(h) + 0.5 - h / 2) / ppu
+
+    def lines(coords, step, px):
+        d = np.abs(((coords + step / 2) % step) - step / 2) * ppu
+        return np.clip(px / 2 + 0.5 - d, 0, 1)  # anti-aliased line coverage
+
+    k = w / 1920
+    minor = np.maximum(lines(xs, 0.5, 1.0 * k)[None, :], lines(ys, 0.5, 1.0 * k)[:, None])
+    major = np.maximum(lines(xs, 2.0, 1.6 * k)[None, :], lines(ys, 2.0, 1.6 * k)[:, None])
+    alpha = np.maximum(minor * 0.035, major * 0.07)[..., None]
+    img = base * (1 - alpha) + grid * alpha
+    Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB").save(out)
+    return out
+
+
+class VoiceScene(Scene):
+    manifest = None
+
+    def setup(self):
+        self.camera.background_color = BG
+        self.camera.background_image = str(blueprint_background(self.camera.pixel_width, self.camera.pixel_height))
+        self.camera.init_background()
+        mf = AUDIO / "manifest.json"
+        VoiceScene.manifest = json.loads(mf.read_text()) if mf.exists() else {}
+
+    @contextmanager
+    def voice(self, key, pad=0.45):
+        info = self.manifest.get(key)
+        start = self.renderer.time
+        if info is None:  # no audio yet: estimate from word count
+            from narration import NARRATION
+            duration = len(NARRATION[key].split()) / 2.6
+        else:
+            duration = info["duration"]
+            self.add_sound(str(AUDIO / f"{key}.wav"))
+        tr = Tracker(self, duration, start)
+        yield tr
+        rest = duration + pad - (self.renderer.time - start)
+        if os.environ.get("VOICE_DEBUG"):
+            print(f"VOICE {key}: start={start:7.2f} clip={duration:6.2f} anim={self.renderer.time - start:6.2f} "
+                  f"{'OVERRUN' if rest < 0 else ''}", flush=True)
+        if rest > 0.02:
+            self.wait(rest)
+
+    def wait_until(self, tracker, frac):
+        self.wait(tracker.until(frac))
+
+    def clear_all(self, run_time=0.8):
+        if self.mobjects:
+            self.play(*[FadeOut(m) for m in self.mobjects], run_time=run_time)
+
+
+def title_card(text, sub=None):
+    t = T(text, 44, FG, weight=BOLD)
+    g = VGroup(t)
+    if sub:
+        g.add(T(sub, 24, DIM))
+    return g.arrange(DOWN, buff=0.3)

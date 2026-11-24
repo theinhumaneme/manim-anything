@@ -1,0 +1,276 @@
+# CLAUDE.md: Lesson Studio (text + video explainers)
+
+This repo turns one programming concept (design pattern, code smell, fundamental)
+into **two equivalent lessons**:
+
+1. **Web article**: written for the static site in `site/` (if one exists).
+2. **Narrated video**: Manim animation + Qwen3-TTS voiceover, verified with Qwen3-ASR.
+
+Readers and viewers must get **the same content**: same story, same analogies, same
+examples, same code. The video is embedded in the article (start or end) for visual learners.
+
+> Before touching the video pipeline, read **`LEARNINGS.md`**. It records every error
+> already hit (TTS mumbling, Manim animation gotchas, fonts, theme) and the fix that stuck.
+
+---
+
+## 0. Always ask first: never generate unasked
+
+At the start of every request, before writing any content:
+
+1. **Identify the topic.** Check `blog-post-titles.md` (the backlog) and the site's content
+   folders to see whether it already exists. If it does, ask whether to update or skip it.
+2. **Detect what can be produced**:
+   - **Web**: look for a static-site generator in `site/` (or the repo):
+     `hugo.toml`/`config/_default/` (Hugo), `astro.config.*` (Astro), `docusaurus.config.*`,
+     `mkdocs.yml`, `_config.yml` (Jekyll), `.eleventy.js`, `next.config.*` + MDX, etc.
+     **If no site exists, do not offer or produce web content.**
+   - **Video**: `.venv`, `.venv-tts`, `.venv-asr` and `render.sh` exist (see §4).
+3. **Ask the user** with `AskUserQuestion`, one question per decision:
+   - Outputs: **Web article / Video / Both** (only list what was detected).
+   - If video: audience, target length, code language (default **Java**), preferred examples or analogies,
+     and **whether a 1080p copy is needed in addition to the default 4K** (videos are rendered in
+     4K by default because most get published).
+   - If both: **video placement** in the article: **top** (watch first) or **end** (recap).
+4. Generate **only** what the user confirmed. If they decline one output, don't produce it,
+   but keep the shared outline (§1) so it can be added later with full parity.
+
+Also confirm before: refactors of the pipeline, installing tools (e.g. `brew install hugo`),
+committing/pushing, and anything that publishes (deploys, uploads).
+
+---
+
+## 1. Shared lesson outline: the single source of truth
+
+Both formats are derived from one file: **`lessons/<slug>/outline.md`**
+(`<slug>` = kebab-case topic, e.g. `state-pattern`, `shotgun-surgery`).
+
+Write it first (use the `manim-composer` skill's research + narrative structure even if only
+web content was requested), with numbered sections `L1 … Ln`, each containing:
+
+| Field | Purpose |
+|---|---|
+| **Point** | the one idea this section teaches |
+| **Analogy** | the real-world comparison (e.g. game-console cartridges) |
+| **Example** | the concrete running example (e.g. vending machine) |
+| **Code** | exact snippet(s), identical in article and video |
+| **Visual** | what the video shows (becomes the scene spec) |
+| **Takeaway** | the one-line summary |
+
+Narrative shape that worked (State pattern): hook (the puzzle) → simple analogy and vocabulary →
+naive solution → why it breaks → **the key insight** → building the pattern → anatomy and design
+choices → second, realistic example → comparison with the commonly confused pattern →
+when to use it / when not → recap with the catchphrase.
+
+### Parity rules (non-negotiable when producing both)
+
+- Same section order; every `L#` appears in both formats.
+- Same analogies, examples, names, and **byte-identical code** (copy from the outline).
+- Every narration clip's idea appears in the article. The article may *add* depth (full code
+  listing, FAQ, references, links) but must never contradict or drop a point.
+- Same catchphrases / takeaways (e.g. "Group code by state, not by event.").
+- Finish with a **parity table** in `lessons/<slug>/parity.md`:
+  `L# | article heading | video scene + narration keys | ✓`.
+
+---
+
+## 2. Web article (only if a site exists and the user said yes)
+
+### This repo's site: Hugo + Doks (Thulite) at `site/`
+
+- **Location**: `site/content/blog/<section>/<slug>/index.md` where `<section>` is
+  `patterns`, `code-smells`, or `fundamentals` (matches `blog-post-titles.md` headings).
+  Permalink: `/blog/<section>/<slug>/`.
+- **Front matter** (mirror the existing `_index.md` files):
+
+  ```yaml
+  ---
+  title: "State Pattern"
+  description: "One-sentence SEO description."
+  summary: "One or two sentences shown in lists."
+  date: 2026-11-24T00:00:00-05:00
+  lastmod: 2026-11-24T00:00:00-05:00
+  draft: false
+  weight: 50
+  categories: ["Design Patterns"]   # or "Code Smells" / "Fundamentals"
+  tags: ["behavioral", "gof"]
+  contributors: []
+  pinned: false
+  homepage: false
+  params:
+    seo:
+      title: ""
+      description: ""
+      canonical: ""
+      robots: ""
+  ---
+  ```
+
+- **Markdown rules**: headings start at `##` (TOC covers h2–h3). Fenced code **must** name
+  the language (```` ```java ````; `guessSyntax = false`). Tables, `$$…$$` math and raw HTML
+  are enabled (`goldmark.renderer.unsafe = true`).
+- **Diagrams are required: use the `mermaid-diagrams` skill** (`.claude/skills/mermaid-diagrams/`)
+  for every article. Each concept with a shape gets the *right* diagram type: state machines →
+  `stateDiagram-v2`, pattern structure → `classDiagram`, calls over time → `sequenceDiagram`,
+  decisions/"when to use" → `flowchart TD` with diamonds, before/after or X-vs-Y → `flowchart LR`
+  with two subgraphs, change ripple → fan-out flowchart, recap → short chain. Tables only for
+  tabular data. **No ASCII-art diagrams.** Mirror the video's visuals (same names, same state
+  colors via semantic classes `nocoin`/`hascoin`/`soldout`/`maint`/`good`/`bad`/`warn`/`hl`/`muted`).
+  Every block has `{alt="…"}`. Never hard-code colors (it breaks dark mode).
+- **Diagrams are pre-rendered** (the CSP blocks client-side Mermaid): `npm run diagrams` writes
+  CSP-safe light/dark SVGs to `site/static/diagrams/` (committed; production doesn't render them).
+  The build fails if a block wasn't rendered. Fix any `> 900px wide` warning.
+- **CSP is strict** (`site/static/_headers`, `site/netlify.toml`): `default-src 'self'`,
+  `style-src 'self'`, no inline scripts.
+  - **No `style="…"` attributes and no `<script>`** in content; use Bootstrap utility classes
+    (`w-100`, `rounded`, `ratio ratio-16x9`, `my-4`).
+- **Video hosting plan (user decision)**: final videos go to **YouTube** once all lessons are
+  rendered. Until then, use a **local `<video>` player for testing**; the files live in
+  `site/static/videos/`, which is **gitignored** (never commit or deploy them).
+  1. Copy the render plus a poster frame:
+     ```bash
+     cp <Name>_2160p60.mp4 site/static/videos/<slug>.mp4
+     ffmpeg -y -ss 00:00:20 -i site/static/videos/<slug>.mp4 -frames:v 1 site/static/videos/<slug>-poster.jpg
+     ```
+  2. Put it at the agreed placement (top or end) with the CSP-safe shortcode
+     (`site/layouts/_shortcodes/lesson-video.html`):
+     ```text
+     {{< lesson-video src="/videos/<slug>.mp4" poster="/videos/<slug>-poster.jpg" title="<Title>" >}}
+     ```
+  3. **After uploading to YouTube**: swap to `{{< lesson-video youtube="<VIDEO_ID>" title="<Title>" >}}`.
+     The CSP already allows it (`frame-src https://www.youtube-nocookie.com` in both
+     `site/static/_headers` and `site/netlify.toml`, approved by the user). Don't use Hugo's
+     built-in `youtube` shortcode, because it can emit inline styles that `style-src 'self'` blocks.
+- **Cross-links**: link related topics (e.g. State ↔ Strategy, Switch Statements, Polymorphism)
+  **only if those pages exist**; the backlog posts were removed, so check `site/content` first.
+- **Toolchain**: latest Hugo (Homebrew, 0.170+) + **Dart Sass** (`sass` on PATH). The theme was
+  upgraded to `thulite` 3 / `@thulite/core` 2 / `doks-core` 1.9.4, which uses Dart Sass. Old Hugo
+  ≤ 0.169 libsass builds no longer apply. Production (`netlify.toml`) still pins Hugo 0.156
+  and doesn't install Dart Sass: update its build before the next deploy (ask first).
+- **Verify** (all required):
+  ```bash
+  cd site
+  npm run diagrams                                   # render new/changed diagrams
+  node scripts/preview-diagrams.mjs static/diagrams ../dev/sheets/diagrams.png   # inspect light + dark
+  npm run build                                      # must end with no ERROR
+  node scripts/check-page.mjs /blog/<section>/<slug>/ ../dev/sheets/page        # real CSP headers:
+                                                     # 0 violations, 0 broken images, screenshots
+  ```
+  Look at the screenshots/preview yourself (clipping, wraps, dark-mode contrast), then
+  `npm run dev` → http://localhost:1313/blog/<section>/<slug>/ for the user to test.
+  Tooling: Mermaid CLI + SVGO are site devDependencies; headless Chrome comes from
+  `npx puppeteer browsers install chrome-headless-shell`.
+
+### Any other SSG
+
+Follow that generator's conventions (content folder, front-matter schema, code-fence and
+media handling), inspect 1–2 existing pages as the template, respect its CSP/headers,
+self-host the video, and run its build command to verify.
+
+---
+
+## 3. Writing style (both formats)
+
+- Audience default: intermediate developers who know OOP but not formal patterns.
+- Tone: warm, curious, concrete; acknowledge the "obvious" naive solution fairly before
+  showing why it breaks. Pose the question before the answer.
+- Each concept: **analogy → concrete example → code → generalization → takeaway**.
+- Always include: a common misconception, a "when not to use it", and one realistic example.
+- Narration is written for the ear: short sentences, spoken forms of identifiers
+  ("has coin state", not `HasCoinState`), numbers that read naturally.
+
+---
+
+## 4. Video pipeline
+
+```
+lessons/<slug>/outline.md ─► scenes.md (manim-composer skill)
+narration.py ─► generate_voiceover.py (.venv-tts) ─► verify_voiceover.py --pick (.venv-asr)
+            ─► state_pattern.py scenes (.venv, ManimCE) ─► ffmpeg concat ─► <Name>_<res>.mp4
+```
+
+| File | Role |
+|---|---|
+| `narration.py` | `NARRATION = {key: text}` (one key per animation block), `SPEAKER`, `INSTRUCT` |
+| `generate_voiceover.py` | Qwen3-TTS 1.7B CustomVoice (`aiden`), calmer sampling, 1 take/line, `--add-take` for re-takes; caches by hash |
+| `verify_voiceover.py` | Qwen3-ASR-1.7B transcript + Qwen3-ForcedAligner-0.6B word timing; picks best take; writes `audio/retake.txt` |
+| `components.py` | theme, fonts, `VoiceScene` (`with self.voice(key) as v:`), `CodeBlock`, `StateDiagram`, `UMLClass`, `Cartridge`, `VendingMachine`, … |
+| `state_pattern.py` | the 9 scenes for the State pattern lesson; `SCENES` list sets render order |
+| `render.sh [l\|m\|h\|k]` | voiceover → verify/re-take loop → parallel scene renders → concat |
+
+Commands:
+
+```bash
+./render.sh                         # final: 4K 2160p60 (DEFAULT, for publishing)
+./render.sh h                       # 1080p60 (only if the user asked for a 1080p copy)
+./render.sh m                       # 720p preview (fast, for iteration / visual QA)
+VOICE_DEBUG=1 .venv/bin/manim -ql state_pattern.py S7DocumentWorkflow   # sync timing per clip
+HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py               # re-check all clips
+```
+
+### Fixed style decisions (user-approved; don't change without asking)
+
+- **Voice**: `qwen-tts` (Qwen3-TTS 1.7B CustomVoice, speaker `aiden`); **ASR**: `qwen-asr`
+  (Qwen3-ASR-1.7B), not Whisper.
+- **Fonts**: **Open Sans** for regular content; **JetBrains Mono only for code** (`T()` vs `C()`
+  in `components.py`). The LCD display widget stays monospace.
+- **Theme**: "blueprint": **flat, constant** navy `#0E1A2B` + faint drafting grid, baked into the
+  camera background. **No gradients or vignettes** (they band into visible ovals after encoding).
+- **Resolution**: final renders are **4K (2160p60) by default**; ask whether a 1080p copy is also needed.
+- **Colors**: each state/concept keeps one color everywhere; yellow `#FFE14D` = transitions/emphasis.
+- Code examples in **Java** unless the user picks another language.
+
+### Workflow for a video
+
+1. `manim-composer` skill → `scenes.md` (from the outline). Then `manimce-best-practices` for code.
+2. Write `narration.py` keys that match scene blocks; animate inside `with self.voice(key) as v:`
+   using `self.wait_until(v, frac)` so visuals land on the spoken words.
+3. Visual QA **before** the final render: low-quality render, then per-scene contact sheets
+   (`ffmpeg -vf "fps=1/N,scale=427:-1,tile=4x4"`) and look for overlaps, clipping, hidden text.
+4. Final `./render.sh` (4K), plus `./render.sh h` only if the user wants 1080p. If both outputs
+   were requested, copy the render into `site/static/videos/` for the local player (§2).
+
+### Current limitation: single-lesson scripts
+
+The pipeline and the State pattern lesson live at the **repo root** (`narration.py`, `audio/`,
+`state_pattern.py`, `scenes.md`). **Before producing a second video**, propose (and get approval
+for) a one-time refactor: move them to `lessons/state-pattern/`, and make `generate_voiceover.py`,
+`verify_voiceover.py`, `components.py` (audio path) and `render.sh` take `LESSON=<slug>`
+(per-lesson `narration.py`, `audio/`, `video.py`, output `<slug>_<res>.mp4`). Re-render the
+State pattern afterwards to prove nothing broke.
+
+---
+
+## 5. Repo map
+
+```
+CLAUDE.md               this file
+LEARNINGS.md            errors → causes → fixes (read before changing the pipeline)
+blog-post-titles.md     topic backlog, grouped by site section
+scenes.md               State pattern scene plan
+narration.py, components.py, state_pattern.py, generate_voiceover.py, verify_voiceover.py, render.sh
+fonts/                  Open Sans + JetBrains Mono (registered via manimpango)
+audio/                  picked clips + manifest.json; audio/cand/ = all takes
+media/                  Manim output (scene MP4s under media/videos/state_pattern/<res>/)
+site/                   Hugo + Doks website (Cloudflare Pages / Netlify configs)
+  scripts/render-mermaid.mjs   pre-render ```mermaid → static/diagrams/*.svg (CSP-safe)
+  scripts/preview-diagrams.mjs contact sheet of all diagrams (light + dark)
+  scripts/check-page.mjs       serve public/ with real _headers CSP, report violations, screenshot
+  layouts/_markup/render-codeblock-mermaid.html   swaps blocks for the pre-rendered SVGs
+  layouts/_shortcodes/lesson-video.html           local <video> now, YouTube later
+.claude/skills/         manim-composer, manimce-best-practices, manimgl-best-practices, mermaid-diagrams
+.venv / .venv-tts / .venv-asr   separate envs for Manim, qwen-tts, qwen-asr (never merge)
+dev/                    scratch scripts, contact sheets (safe to delete)
+```
+
+## 6. Don'ts
+
+- Don't generate an output the user didn't confirm, or web content when no site exists.
+- Don't let the article and video drift: update the outline first, then both.
+- Don't ship an article without diagrams, with ASCII-art diagrams, or with diagrams you
+  haven't looked at in both light and dark mode.
+- Don't embed third-party players until the YouTube switch (with its CSP change) is approved;
+  never use inline styles/scripts on the site (CSP).
+- Don't commit or deploy files in `site/static/videos/` (local test copies only).
+- Don't chain `.animate` steps that undo each other, and don't `Indicate` a background shape
+  (see `LEARNINGS.md`).

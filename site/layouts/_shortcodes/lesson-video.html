@@ -1,0 +1,29 @@
+{{- /*
+  Lesson video: YouTube embed when `youtube` is set, otherwise a local <video> (for testing).
+  CSP-safe: no inline styles/scripts; YouTube uses the privacy-enhanced youtube-nocookie domain
+  (allowed by `frame-src` in static/_headers and netlify.toml).
+
+  Usage:
+    {{< lesson-video src="/videos/state-pattern.mp4" poster="/videos/state-pattern-poster.jpg" title="The State Pattern" >}}
+    {{< lesson-video youtube="VIDEO_ID" title="The State Pattern" >}}
+*/ -}}
+{{- $yt := .Get "youtube" -}}
+{{- $src := .Get "src" -}}
+{{- $poster := .Get "poster" -}}
+{{- $title := .Get "title" | default "Lesson video" -}}
+{{- if $yt -}}
+<div class="ratio ratio-16x9 my-4">
+  <iframe class="rounded" src="https://www.youtube-nocookie.com/embed/{{ $yt }}" title="{{ $title }}"
+    loading="lazy" referrerpolicy="strict-origin-when-cross-origin"
+    allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+    allowfullscreen></iframe>
+</div>
+{{- else if $src -}}
+<video class="w-100 rounded my-4" controls preload="metadata" playsinline title="{{ $title }}"
+  {{- with $poster }} poster="{{ . }}"{{ end }}>
+  <source src="{{ $src }}" type="video/mp4">
+  Your browser can't play this video. <a href="{{ $src }}">Download it instead</a>.
+</video>
+{{- else -}}
+{{- errorf "lesson-video: set either youtube or src (%s)" .Position -}}
+{{- end -}}

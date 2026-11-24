@@ -1,0 +1,29 @@
+// Put your custom SCSS code here
+
+// Pre-rendered Mermaid diagrams (see layouts/_markup/render-codeblock-mermaid.html)
+.mermaid-diagram {
+  text-align: center;
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  figcaption {
+    text-align: center;
+  }
+}
+
+.diagram-dark {
+  display: none;
+}
+
+[data-bs-theme="dark"] {
+  .diagram-light {
+    display: none;
+  }
+
+  .diagram-dark {
+    display: inline;
+  }
+}

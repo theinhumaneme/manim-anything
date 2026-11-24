@@ -1,0 +1,35 @@
+# Videos and audio are excluded for now (videos get published to YouTube later).
+*.mp4
+*.mov
+*.webm
+*.wav
+*.mp3
+*.m4a
+site/static/videos/
+
+# Narration clips, takes and manifest (regenerate with generate_voiceover.py)
+audio/
+audio_v1/
+
+# Manim render output: scene videos, partial movies, text/tex caches, backgrounds
+media/
+
+# Scratch scripts, contact sheets, backups
+dev/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.venv-tts/
+.venv-asr/
+
+# Site build output (see also site/.gitignore)
+site/node_modules/
+site/public/
+site/resources/
+site/.hugo_build.lock
+
+# OS / editor / local settings
+.DS_Store
+.claude/settings.local.json

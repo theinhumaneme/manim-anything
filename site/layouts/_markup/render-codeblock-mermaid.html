@@ -1,0 +1,21 @@
+{{- /*
+  Overrides Doks' client-side Mermaid (CDN script + inline styles are blocked by our CSP).
+  Each ```mermaid block is replaced by pre-rendered, CSP-safe SVGs from `npm run diagrams`
+  (scripts/render-mermaid.mjs), one per color mode.
+
+  Optional attributes:  ```mermaid {alt="What the diagram shows" caption="Shown under it"}
+*/ -}}
+{{- $hash := .Inner | strings.TrimSpace | md5 -}}
+{{- $light := printf "diagrams/%s-light.svg" $hash -}}
+{{- $dark := printf "diagrams/%s-dark.svg" $hash -}}
+{{- $alt := or .Attributes.alt .Attributes.caption "Diagram" -}}
+{{- if not (fileExists (printf "static/%s" $light)) -}}
+  {{- errorf "Mermaid diagram not pre-rendered (%s). Run `npm run diagrams` in site/." .Position -}}
+{{- end -}}
+<figure class="mermaid-diagram my-4">
+  <img class="diagram-light" src="/{{ $light }}" alt="{{ $alt }}" loading="lazy" decoding="async">
+  <img class="diagram-dark" src="/{{ $dark }}" alt="{{ $alt }}" loading="lazy" decoding="async">
+  {{- with .Attributes.caption }}
+  <figcaption class="mt-2 small text-body-secondary">{{ . }}</figcaption>
+  {{- end }}
+</figure>
