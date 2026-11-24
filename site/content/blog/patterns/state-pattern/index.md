@@ -27,7 +27,7 @@ surprisingly elegant, and it has a name: **the State pattern**.
 Prefer to watch? The narrated video covers the same lesson (about 10 minutes). The article
 follows it section by section, with diagrams, a little extra depth, and the complete code.
 
-{{< lesson-video src="/videos/state-pattern.mp4" poster="/videos/state-pattern-poster.jpg" title="The State Pattern" >}}
+{{< lesson-video youtube="jCIoStb4b1I" title="The State Pattern" >}}
 
 ## One button, three behaviors
 

@@ -1,9 +1,10 @@
 """Check narration clips with Qwen3-ASR-1.7B (qwen-asr package).
 
-    HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py [--pick] [keys...]
+    HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py [--pick | --repick] [keys...]
 
---pick : for clips with several takes (audio/cand/), transcribe every take and
-         copy the best-matching one to audio/<key>.wav (updates manifest).
+--pick  : for clips with unpicked takes (audio/cand/), score only the new takes and copy the
+          best one to audio/<key>.wav (updates manifest); failing clips -> audio/retake.txt.
+--repick: re-rank every clip's takes from stored scores (e.g. after changing the rules).
 default: transcribe audio/<key>.wav and compare against narration.py.
 
 Scoring is character-level on the letters of the transcript vs the script, with
@@ -12,7 +13,8 @@ numbers spelled out and spacing ignored, so "30"/"thirty" or "life cycles"/
 Each take is also force-aligned to the script with Qwen3-ForcedAligner-0.6B:
 words aligned to a 0 ms span ("collapsed") or with an implausible letters/second
 rate ("rushed") reveal swallowed or slurred words that the ASR's language model
-would otherwise paper over. Takes are ranked by: transcript passes, fewest
+would otherwise paper over. Short function words (a, the, to, ...) naturally blend
+at the aligner's 80 ms resolution, so they never count as collapsed. Takes are ranked by: transcript passes, fewest
 collapsed words, fewest rushed words, best transcript score.
 Exit code 1 if any chosen clip fails the transcript check or has collapsed words.
 """

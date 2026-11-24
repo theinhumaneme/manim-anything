@@ -1,7 +1,7 @@
 # Lesson outline: The State Pattern
 
 - **Slug**: `state-pattern` · **Site section**: `patterns` · **Article**: `site/content/blog/patterns/state-pattern/index.md`
-- **Video**: `StatePattern_1080p60.mp4` (scenes in `state_pattern.py`, narration in `narration.py`, plan in `scenes.md`)
+- **Video**: YouTube [`jCIoStb4b1I`](https://youtu.be/jCIoStb4b1I) (master: `StatePattern_2160p60.mp4`; scenes in `state_pattern.py`, narration in `narration.py`, plan in `scenes.md`)
 - **Audience**: intermediate developers (know Java, classes, interfaces, polymorphism)
 - **Code language**: Java · **Video placement in article**: top
 - **Catchphrases**: "Group code by state, not by event." · "Strategy is chosen. State is lived."

@@ -130,7 +130,7 @@ Don't mock the naive version. Every developer has written it. Build mild tension
 ### Technical Notes
 - ManimCE `Code(code_string=..., language="java", ...)`. Check the constructor signature for the installed version, since it changed in v0.19 (`code_string` vs older `code`).
 - For inserting new lines, it's easier to pre-render two `Code` objects (before/after) and `TransformMatchingShapes`, or build code as a `VGroup` of `Text` lines (monospace) so individual lines can be inserted with `FadeIn(shift=RIGHT)`.
-- Recommended: use a custom `CodeLines` helper (VGroup of `Text` per line, `font="JetBrains Mono"`) for anything that animates line by line. Use `Code` only for static displays.
+- As built: `components.CodeBlock` renders the whole snippet as one `MarkupText` in JetBrains Mono (ligatures off) and exposes per-line glyph groups; `morph_code()` animates version-to-version line insertions.
 
 ---
 
@@ -408,16 +408,17 @@ Warm, wrapping up. Being honest about when *not* to use it builds credibility. E
 
 | Role | Color | Hex | Usage |
 |------|-------|-----|-------|
-| Background | Dark charcoal | #1C1C1C | Scene background |
-| Primary text | Off-white | #ECECEC | Labels, code identifiers |
+| Background | Flat blueprint navy + faint grid | #0E1A2B | Scene background (no gradient/vignette) |
+| Primary text | Off-white | #EEF2F7 | Labels (Open Sans); code in JetBrains Mono |
+| Dim text | Blue-grey | #8FA3BF | Captions, secondary labels |
 | State: NoCoin / Draft | Blue | #58C4DD | State color |
 | State: HasCoin / Published | Green | #83C167 | State color, success ✓ |
 | State: SoldOut | Red-coral | #FF6F61 | State color |
 | State: Moderation | Amber | #F4B400 | State color |
 | State: Maintenance / Archived | Purple-grey | #9A72AC | The "new state" that gets added |
-| Accent / highlight | Yellow | #FFFF00 | Transitions (`setState`), active line, emphasis |
+| Accent / highlight | Yellow | #FFE14D | Transitions (`setState`), active line, emphasis |
 | Warning | Red | #FC6255 | Errors, scattered `case` flashes, ✗ |
-| Code background | Deep grey | #272822 | Code panels |
+| Code background | Deep navy | #0A1322 | Code panels (cards/UML boxes: #17263C) |
 
 Rule: transitions (`setState`, state-diagram arrows when active) are always **yellow**, so viewers learn "yellow = state change".
 
@@ -478,9 +479,10 @@ Recommended engine: **ManimCE** (built-in `Code`, `Table`, easy `Text` with cust
 
 ## Open Questions / Decisions Needed
 
-- [ ] Voiceover: record narration separately, or use `manim-voiceover` with TTS for timing?
-- [ ] Single long file with one `Scene` per section, or one combined scene with `next_section()` for easier export?
-- [ ] Monospace font availability (JetBrains Mono / Fira Code) on the render machine.
+- [x] Voiceover: **qwen-tts** (Qwen3-TTS 1.7B CustomVoice, `aiden`) via `generate_voiceover.py`, verified with **qwen-asr** + forced aligner; animations sync through `VoiceScene.voice()` (no manim-voiceover).
+- [x] One `Scene` class per section (`S1Hook` … `S9Recap`), rendered in parallel and concatenated by `render.sh`.
+- [x] Fonts bundled in `fonts/`: **Open Sans** (regular text) and **JetBrains Mono** (code only).
+- [x] Output: test at 480p, final export **4K 2160p60**; 1080p only on request.
 
 ---
 

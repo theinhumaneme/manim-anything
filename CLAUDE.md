@@ -9,8 +9,9 @@ into **two equivalent lessons**:
 Readers and viewers must get **the same content**: same story, same analogies, same
 examples, same code. The video is embedded in the article (start or end) for visual learners.
 
-> Before touching the video pipeline, read **`LEARNINGS.md`**. It records every error
-> already hit (TTS mumbling, Manim animation gotchas, fonts, theme) and the fix that stuck.
+> Before touching the video pipeline or the site, read **`LEARNINGS.md`**. It records every error
+> already hit (TTS mumbling, aligner false positives, Manim animation gotchas, fonts, theme,
+> Mermaid under the CSP, site toolchain, git) and the fix that stuck.
 
 ---
 
@@ -35,8 +36,9 @@ At the start of every request, before writing any content:
 4. Generate **only** what the user confirmed. If they decline one output, don't produce it,
    but keep the shared outline (§1) so it can be added later with full parity.
 
-Also confirm before: refactors of the pipeline, installing tools (e.g. `brew install hugo`),
-committing/pushing, and anything that publishes (deploys, uploads).
+Also confirm before: refactors of the pipeline, installing tools (e.g. `brew install hugo`,
+Homebrew taps, binaries in PATH dirs), committing/pushing, and anything that publishes
+(deploys, uploads).
 
 ---
 
@@ -130,7 +132,9 @@ when to use it / when not → recap with the catchphrase.
   1. Copy the render plus a poster frame:
      ```bash
      cp <Name>_2160p60.mp4 site/static/videos/<slug>.mp4
-     ffmpeg -y -ss 00:00:20 -i site/static/videos/<slug>.mp4 -frames:v 1 site/static/videos/<slug>-poster.jpg
+     # poster = the title card: grab 2-3 candidate frames from the hook scene, look, pick one
+     ffmpeg -y -ss <title-card-time> -i <Name>_2160p60.mp4 -frames:v 1 -vf scale=1920:-1 -q:v 3 \
+            site/static/videos/<slug>-poster.jpg
      ```
   2. Put it at the agreed placement (top or end) with the CSP-safe shortcode
      (`site/layouts/_shortcodes/lesson-video.html`):
@@ -156,8 +160,11 @@ when to use it / when not → recap with the catchphrase.
   node scripts/check-page.mjs /blog/<section>/<slug>/ ../dev/sheets/page        # real CSP headers:
                                                      # 0 violations, 0 broken images, screenshots
   ```
-  Look at the screenshots/preview yourself (clipping, wraps, dark-mode contrast), then
-  `npm run dev` → http://localhost:1313/blog/<section>/<slug>/ for the user to test.
+  Run these with the dev server **stopped** (it rewrites `public/` with localhost URLs and the
+  check reports bogus CSP errors). Look at the screenshots/preview yourself (clipping, wraps,
+  dark-mode contrast), then start
+  `npm run dev` (in the background) and give the user the URL Hugo prints (it falls back to a
+  random port when 1313 is busy) + `/blog/<section>/<slug>/`.
   Tooling: Mermaid CLI + SVGO are site devDependencies; headless Chrome comes from
   `npx puppeteer browsers install chrome-headless-shell`.
 
@@ -193,10 +200,10 @@ narration.py ─► generate_voiceover.py (.venv-tts) ─► verify_voiceover.py
 |---|---|
 | `narration.py` | `NARRATION = {key: text}` (one key per animation block), `SPEAKER`, `INSTRUCT` |
 | `generate_voiceover.py` | Qwen3-TTS 1.7B CustomVoice (`aiden`), calmer sampling, 1 take/line, `--add-take` for re-takes; caches by hash |
-| `verify_voiceover.py` | Qwen3-ASR-1.7B transcript + Qwen3-ForcedAligner-0.6B word timing; picks best take; writes `audio/retake.txt` |
+| `verify_voiceover.py` | Qwen3-ASR-1.7B transcript + Qwen3-ForcedAligner-0.6B word timing (function words ignored); `--pick` best take, `--repick` re-rank all; writes `audio/retake.txt` |
 | `components.py` | theme, fonts, `VoiceScene` (`with self.voice(key) as v:`), `CodeBlock`, `StateDiagram`, `UMLClass`, `Cartridge`, `VendingMachine`, … |
 | `state_pattern.py` | the 9 scenes for the State pattern lesson; `SCENES` list sets render order |
-| `render.sh [l\|m\|h\|k]` | voiceover → verify/re-take loop → parallel scene renders → concat |
+| `render.sh [l\|m\|h\|k]` | voiceover → verify/re-take loop → parallel (staggered) scene renders → concat; default `k` (4K) |
 
 Commands:
 
@@ -257,9 +264,11 @@ LEARNINGS.md            errors → causes → fixes (read before changing the pi
 blog-post-titles.md     topic backlog, grouped by site section
 scenes.md               State pattern scene plan
 narration.py, components.py, state_pattern.py, generate_voiceover.py, verify_voiceover.py, render.sh
-fonts/                  Open Sans + JetBrains Mono (registered via manimpango)
-audio/                  picked clips + manifest.json; audio/cand/ = all takes
-media/                  Manim output (scene MP4s under media/videos/state_pattern/<res>/)
+lessons/<slug>/         outline.md (single source of truth) + parity.md
+fonts/                  Open Sans + JetBrains Mono (+ OFL licenses), registered via manimpango
+audio/                  picked clips + manifest.json; audio/cand/ = all takes      (gitignored)
+media/                  Manim output, scene MP4s under media/videos/state_pattern/<res>/ (gitignored)
+<Name>_<res>.mp4        stitched videos at the repo root                          (gitignored)
 site/                   Hugo + Doks website (Cloudflare Pages / Netlify configs)
   scripts/render-mermaid.mjs   pre-render ```mermaid → static/diagrams/*.svg (CSP-safe)
   scripts/preview-diagrams.mjs contact sheet of all diagrams (light + dark)
@@ -268,8 +277,18 @@ site/                   Hugo + Doks website (Cloudflare Pages / Netlify configs)
   layouts/_shortcodes/lesson-video.html           local <video> now, YouTube later
 .claude/skills/         manim-composer, manimce-best-practices, manimgl-best-practices, mermaid-diagrams
 .venv / .venv-tts / .venv-asr   separate envs for Manim, qwen-tts, qwen-asr (never merge)
-dev/                    scratch scripts, contact sheets (safe to delete)
+dev/                    scratch scripts, contact sheets, backups (gitignored, safe to delete)
 ```
+
+### Git
+
+- The project is a git repo (`main`). **Tracked**: code, lessons, `site/` (incl. pre-rendered
+  `site/static/diagrams/`, which must be committed), fonts + licenses, skills, docs.
+  **Ignored**: all video and audio (`*.mp4`, `*.wav`, `audio/`, `site/static/videos/`), `media/`,
+  venvs, `site/node_modules`, `site/public`, `dev/`.
+- Commit only when the user asks; end messages with the Co-Authored-By line. In `.gitignore`,
+  comments go on their own line (trailing `# …` breaks the pattern). No remote is configured;
+  ask before adding one or pushing.
 
 ## 6. Don'ts
 
@@ -277,8 +296,9 @@ dev/                    scratch scripts, contact sheets (safe to delete)
 - Don't let the article and video drift: update the outline first, then both.
 - Don't ship an article without diagrams, with ASCII-art diagrams, or with diagrams you
   haven't looked at in both light and dark mode.
-- Don't embed third-party players until the YouTube switch (with its CSP change) is approved;
-  never use inline styles/scripts on the site (CSP).
+- Embed videos only through the `lesson-video` shortcode (local file now, `youtube=` later);
+  never use inline styles/scripts or other third-party embeds on the site (CSP).
+- Don't render 1080p/4K to test a change; iterate at 480p and export 4K once.
 - Don't commit or deploy files in `site/static/videos/` (local test copies only).
 - Don't chain `.animate` steps that undo each other, and don't `Indicate` a background shape
   (see `LEARNINGS.md`).

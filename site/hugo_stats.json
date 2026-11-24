@@ -23,6 +23,7 @@
       "head",
       "header",
       "html",
+      "iframe",
       "img",
       "input",
       "kbd",
@@ -39,7 +40,6 @@
       "script",
       "section",
       "small",
-      "source",
       "span",
       "strong",
       "style",
@@ -53,8 +53,7 @@
       "time",
       "title",
       "tr",
-      "ul",
-      "video"
+      "ul"
     ],
     "classes": [
       "404",
@@ -187,6 +186,8 @@
       "pt-3",
       "px-0",
       "query-no-results",
+      "ratio",
+      "ratio-16x9",
       "reading-time",
       "rounded",
       "rounded-pill",
@@ -225,7 +226,6 @@
       "title",
       "title-submitted",
       "visually-hidden",
-      "w-100",
       "wrap"
     ],
     "ids": [

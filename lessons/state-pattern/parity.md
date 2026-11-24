@@ -1,6 +1,6 @@
 # Parity table: State Pattern
 
-Article: `site/content/blog/patterns/state-pattern/index.md` · Video: `StatePattern_1080p60.mp4` (embedded at top)
+Article: `site/content/blog/patterns/state-pattern/index.md` · Video: YouTube `jCIoStb4b1I` (embedded at top; master `StatePattern_2160p60.mp4`)
 
 | L# | Article heading | Video scene | Narration keys | Code identical | ✓ |
 |---|---|---|---|---|---|

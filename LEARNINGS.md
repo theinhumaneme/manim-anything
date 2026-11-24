@@ -8,12 +8,12 @@ Read this before changing the pipeline or starting a similar video.
 ## Pipeline at a glance
 
 ```
-narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 3 takes/line)
+narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 1 take/line + auto re-takes)
              ──► verify_voiceover.py --pick (.venv-asr, Qwen3-ASR 1.7B + ForcedAligner 0.6B)
              ──► state_pattern.py scenes (.venv, ManimCE) ──► ffmpeg concat ──► StatePattern_<res>.mp4
 ```
 
-`./render.sh [l|m|h|k]` runs all of it. Only changed narration lines are re-synthesized.
+`./render.sh [l|m|h|k]` runs all of it (default `k` = 4K; test with `l`). Only changed narration lines are re-synthesized.
 
 ---
 
@@ -25,7 +25,7 @@ narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 3 takes
 | `OfflineModeIsEnabled` loading Qwen3-TTS with `HF_HUB_OFFLINE=1` | `transformers` calls `model_info()` on the Hub when given a repo id (mistral-regex patch) | Pass the **local snapshot path** (`snapshot_download(id, local_files_only=True)`). See `resolve_model()`. |
 | "SoX could not be found" / "flash-attn is not installed" | Optional deps | Harmless warnings on macOS. Use `attn_implementation="sdpa"`, `device_map="mps"`, `dtype=torch.bfloat16`. |
 | `faster-whisper` crashed (`av.open(... metadata_errors)`) | PyAV version mismatch | Moot: use **qwen-asr** (user preference). Don't add Whisper back. |
-| Speed (M4 Pro, MPS) | n/a | TTS ≈ real time (~1 s compute per 1 s audio). ASR + aligner on 168 takes ≈ 3–4 min. Full 1080p60 render of 9 scenes in parallel ≈ 2 min. |
+| Speed (M4 Pro, MPS) | n/a | TTS ≈ real time (~1 s compute per 1 s audio). ASR + aligner on 168 takes ≈ 3–4 min. 10.5-min video, 9 scenes in parallel: 1080p60 ≈ 2 min, **4K 2160p60 ≈ 4 m 47 s** (90 MB); 480p ≈ 1 min. |
 
 ## Voiceover quality (TTS)
 
@@ -33,7 +33,7 @@ narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 3 takes
 |---|---|---|
 | **Words slurred / swallowed** ("Once *do* you see…") | Checkpoint default sampling is very random: `temperature=0.9, top_p=1.0` (also for the sub-talker) | `GEN_KWARGS`: `temperature=0.6, top_p=0.85` and `subtalker_temperature=0.6, subtalker_top_p=0.85`. Instruct adds "Enunciate every word clearly…". |
 | Clip edges cut quiet word endings | Silence trim at -45 dB with a 60 ms margin was too aggressive | RMS-envelope trim at **-55 dB**, keep 80 ms head / **150 ms tail**, 10 ms fades. |
-| One bad take ruins a line | Sampling is stochastic | Generate **3 takes per line** (seeds `seed + 1000*i`) and let the verifier pick the best. |
+| One bad take ruins a line | Sampling is stochastic | **1 take per line**, and the verifier flags bad lines for automatic re-takes (`--add-take`, next seed `seed + 1000*i`), up to 2 rounds. (A one-off 3-takes-per-line run measured the first take clean for 95% of lines.) |
 | 1.7B vs 0.6B TTS | Question raised | Mumbling came from sampling, not model size; 0.6B tends to make *more* slips. Keep 1.7B (`QWEN_TTS_MODEL` env var switches it if you want an A/B). |
 
 ## Voiceover verification (ASR)
@@ -41,7 +41,7 @@ narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 3 takes
 | Problem | Cause | Fix |
 |---|---|---|
 | **ASR said 56/56 OK, but the user heard mumbled words** | Qwen3-ASR's language model "repairs" slurred speech, so transcripts still match | Also run **Qwen3-ForcedAligner-0.6B** on the *script* text. A word aligned to **0 ms** = collapsed/swallowed (strong signal). letters/second > 30 = rushed (weak signal). |
-| Aligner flags every short word | Aligner resolution is **80 ms** (12.5 Hz) | Ignore 80 ms short words; only 0 ms counts as collapsed. |
+| Aligner flags every short word | Aligner resolution is **80 ms** (12.5 Hz) | Only 0 ms counts as collapsed, and short function words (*a, the, to…*) are ignored even at 0 ms (see below). |
 | False errors for "30" vs "thirty", "life cycles" vs "lifecycles" | Word-level diff | Score at **character level on letters only**, numbers spelled out (`NUMBERS` map). Threshold 0.97. |
 | Take ranking | n/a | Rank: transcript passes → fewest collapsed → fewest rushed → highest score. A clip fails if its best take still has a collapsed word. |
 
@@ -53,7 +53,7 @@ narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 3 takes
 | Text vanished / boxes turned solid after `Indicate(box)` | Animating a sub-mobject re-adds it at the top of the scene (covering its text); `Indicate(color=…)` also recolors the fill | `Indicate` the **whole group** (`Indicate(VGroup(lcd, lcd_text))`), or use `Circumscribe` for outlines. |
 | `TypeError: Only values of type VMobject can be added…` | `VGroup(*self.mobjects)` (scene contains non-VMobjects) | Use `Group(*self.mobjects)`. |
 | Ghost copies of old code lines | `FadeIn(line)` adds submobjects as separate top-level mobjects; `self.remove(block)` doesn't remove them | After a code morph: `self.remove(old, old.bg, old.text, *old.lines)`. |
-| `FileNotFoundError: media/texts/…svg` | Parallel renders racing on the shared text-SVG cache | Stagger launches (`sleep 3–4`) or pre-warm with a low-quality render. Usually a one-off. |
+| `FileNotFoundError: media/texts/…svg` | Parallel renders racing on the shared text-SVG cache | `render.sh` staggers scene launches by 2 s. Recurred twice before that fix. |
 | Code indentation lost / per-line access | `Text` drops leading whitespace; glyph lists skip whitespace | `CodeBlock` renders all code as **one MarkupText** (exact layout) and splits glyphs per line by counting non-whitespace chars. Ligatures disabled (`font_features="liga=0,calt=0"`) so glyph counts match. Plain-`Text` logs indent manually by char width. |
 | Machine pushed off-screen | `move_to` centers the *whole* group, including the side cartridge slot | Position by the body: `vm.shift(target - vm.body.get_center())`. |
 | LCD text too big on scaled machines | Text built at fixed size | Scale LCD text by `lcd.width / 2.8`. |
@@ -70,7 +70,9 @@ narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 3 takes
 ## Output & review
 
 - **The stitched MP4 disappeared once** right after rendering (cause outside this pipeline: check Trash / sync tools). Recover in seconds by re-running the concat step from `media/videos/state_pattern/<res>/*.mp4`.
-- Visual QA: build contact sheets with `ffmpeg -vf "fps=1/N,scale=427:-1,tile=4x4"` per scene and review them before the final render.
+- Visual QA: build contact sheets with `ffmpeg -vf "fps=1/N,scale=427:-1,tile=4x4"` per scene (from the 480p renders) and review them before the final render.
+- Poster frame for the site: pick the **title card**, not a fixed timestamp (00:00:20 or 00:00:44 landed on Scene 2). Grab 2–3 candidates, look, then export at 1920px wide.
+- Verify a "flat background" numerically: sample corner/center pixels of a 4K frame; all must match (`#0E1A2B` → RGB 14, 25, 42).
 - Debug sync: `VOICE_DEBUG=1 manim …` prints each clip's start, length and animation time (flags `OVERRUN`).
 - Quote shell args carefully in loops: a `set -- $t` + `-ss "$2"` mix-up broke frame grabs once; use a small function instead.
 
@@ -125,3 +127,29 @@ narration.py ──► generate_voiceover.py (.venv-tts, Qwen3-TTS 1.7B, 3 takes
 - Several full-video re-renders this session ran at 1080p/4K just to check small fixes. Rule (user):
   **all testing at 480p** (`-ql`, `./render.sh l`), and **one final 4K export** (`./render.sh`) at the
   end. 4K costs about 8× the 480p render time and adds nothing to a layout/timing check.
+
+## Git
+
+- The repo tracks code, lessons, the site (with pre-rendered `site/static/diagrams/`), fonts (with
+  their OFL licenses, which redistribution requires), and skills. **Videos and audio are excluded**
+  (`*.mp4`, `*.wav`, `audio/`, `media/`, `site/static/videos/`), as are the venvs, `node_modules`,
+  site build output and `dev/`. A fresh clone regenerates narration on the first `./render.sh`.
+- `.gitignore` gotcha: **comments must be on their own line**. `media/   # comment` is a pattern
+  containing the comment text and matches nothing; it staged ~1,000 unwanted files once.
+- Before the first commit, `git rm --cached` refuses to unstage without `-f`; with no commits yet,
+  simply `rm -rf .git && git init` is cleaner.
+- An empty `package-lock.json` appeared at the repo root from running `npx`/`npm` outside `site/`.
+  Run npm commands from `site/` only.
+
+## Site decisions (user-approved)
+
+- CSP extended with `frame-src https://www.youtube-nocookie.com` (both `static/_headers` and
+  `netlify.toml`) for the future YouTube embeds; nothing else was loosened.
+- `lesson-video` shortcode: local `<video>` (testing) or `youtube="<id>"` (privacy-enhanced iframe in
+  a `ratio ratio-16x9` div); Hugo's built-in `youtube` shortcode can emit inline styles, so it's avoided.
+- `hugo server` picks a random port if 1313 is busy: use the URL it prints.
+- **Never run `hugo` builds or `check-page.mjs` while `npm run dev` is running.** The dev server
+  rewrote `public/` with its own `localhost:<port>` URLs, so the check saw every asset as
+  cross-origin (dozens of bogus CSP errors, all diagrams "broken"). Stop the dev server, rebuild, check.
+- The YouTube iframe is `loading=lazy`: a full-page headless screenshot shows a blank box. To verify,
+  scroll it into view and inspect the frame (it showed the "State Pattern Explainer" player).
