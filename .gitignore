@@ -1,35 +1,58 @@
-# Videos and audio are excluded for now (videos get published to YouTube later).
+# manim-anything: everything a run generates is ignored. Sources (script.md, outline.md, scenes.md, video.py, ...)
+# are tracked; rebuild the rest with the commands in README.md.
+# (Comments must sit on their own line: a trailing "# ..." breaks the pattern.)
+
+# ── Generated per project ─────────────────────────────────────────────────────────────────────────────
+# built from script.md by `tools/script.py build <slug>`
+projects/*/narration.py
+projects/*/cues.json
+# voice clips, every take and the manifest (generate_voiceover.py / verify_voiceover.py)
+projects/*/audio/
+# per-project scratch written by job helpers
+projects/*/__pycache__/
+
+# ── Render and export output ──────────────────────────────────────────────────────────────────────────
+# Manim scene renders, partial movies, Tex/text caches, per-scene logs
+media/
+# stitched videos from ./render.sh
+renders/
+# final masters, captions and posters from tools/export-all.sh / tools/restitch.sh
+exports/
+# any stray video or audio anywhere
 *.mp4
 *.mov
 *.webm
 *.wav
 *.mp3
 *.m4a
-site/static/videos/
+*.flac
 
-# Narration clips, takes and manifest (regenerate with generate_voiceover.py)
-audio/
-audio_v1/
-
-# Manim render output: scene videos, partial movies, text/tex caches, backgrounds
-media/
-
-# Scratch scripts, contact sheets, backups
+# ── QA and scratch ────────────────────────────────────────────────────────────────────────────────────
+# contact sheets, timelines, transition stills, voice logs, briefs, backups
 dev/
 
-# Python
-__pycache__/
-*.pyc
+# ── Environments and caches ───────────────────────────────────────────────────────────────────────────
 .venv/
 .venv-tts/
 .venv-asr/
+__pycache__/
+*.pyc
+.direnv/
+result
+result-*
+node_modules/
 
-# Site build output (see also site/.gitignore)
-site/node_modules/
-site/public/
-site/resources/
-site/.hugo_build.lock
+# ── Third-party agent skills (install with `npx skills experimental_install`; see skills-lock.json) ────
+.agents/skills/article-writing/
+.agents/skills/manim-composer/
+.agents/skills/manimce-best-practices/
+.agents/skills/manimgl-best-practices/
+.claude/skills/article-writing
+.claude/skills/manim-composer
+.claude/skills/manimce-best-practices
+.claude/skills/manimgl-best-practices
 
-# OS / editor / local settings
-.DS_Store
+# ── Voice-clone recordings and local settings ─────────────────────────────────────────────────────────
+voices/*.wav
 .claude/settings.local.json
+.DS_Store
