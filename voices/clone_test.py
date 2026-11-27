@@ -1,6 +1,6 @@
 """Generate a short voice-clone test with Qwen3-TTS 1.7B Base.
 
-    LESSON=state-pattern HF_HUB_OFFLINE=1 .venv-tts/bin/python voices/clone_test.py [ref.wav]
+    PROJECT=<slug> HF_HUB_OFFLINE=1 .venv-tts/bin/python voices/clone_test.py [ref.wav]
 
 Writes voices/test/clone_<key>.wav per line and voices/test/clone_test.wav (all lines, 0.7 s gaps).
 Uses the same sampling (GEN_KWARGS) and trim/loudness processing as generate_voiceover.py.
@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from qwen_tts import Qwen3TTSModel
 from huggingface_hub import snapshot_download
 from generate_voiceover import GEN_KWARGS, trim_and_normalize
-from lesson import NARRATION
+from project import NARRATION
 
 REF = sys.argv[1] if len(sys.argv) > 1 else "voices/me_ref.wav"
 REF_TEXT = Path("voices/reference_passage.txt").read_text().strip() if Path("voices/reference_passage.txt").exists() else None
