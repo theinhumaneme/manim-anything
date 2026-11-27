@@ -26,6 +26,18 @@ Two finished examples ship with the repo:
 | `projects/memento-pattern/` | a design-pattern explainer with Java code (13 scenes, 60 clips, 8:16) |
 | `projects/bellman-ford-dp/` | an algorithm walkthrough with maths, a step-by-step trace and a trace-correctness script (10 scenes, 73 clips, 11:48) |
 
+## Examples: built with manim-anything
+
+Two live sites whose narrated videos and companion articles were made with this pipeline:
+
+- **[patternsmith.pages.dev](https://patternsmith.pages.dev/)**: design patterns, code smells and programming
+  fundamentals, each with a narrated video and an article.
+- **[cs5010.pages.dev](https://cs5010.pages.dev/)**: study resources for a programming design paradigms course
+  (patterns, code smells, testing with JUnit 5, JaCoCo, PIT, Mockito and TDD).
+
+The two projects in `projects/` (`memento-pattern`, `bellman-ford-dp`) come from these lessons. The websites
+themselves are separate repositories; this repo only produces the video and the Markdown article.
+
 ## Features
 
 - **Script-first.** A script is scenes → clips → beats. Each beat names the spoken cue word it lands on, and a

@@ -86,6 +86,11 @@ torch and transformers:
 
 ---
 
+
+**See it in action first.** [patternsmith.pages.dev](https://patternsmith.pages.dev/) and
+[cs5010.pages.dev](https://cs5010.pages.dev/) are two live sites whose videos and articles were made with this
+pipeline. Watch one or two to see what a finished project looks like before you build your own.
+
 ## 2. Set up your machine
 
 Get the code first:
