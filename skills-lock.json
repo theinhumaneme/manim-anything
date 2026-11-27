@@ -1,6 +1,13 @@
 {
   "version": 2,
   "skills": {
+    "article-writing": {
+      "source": "affaan-m/ECC",
+      "commit": "4adeee6732a12d1540f49a4d50a38ce8c97f9a53",
+      "sourceType": "github",
+      "skillPath": "skills/article-writing/SKILL.md",
+      "computedHash": "6c7152e225bf13949c68f986ab59b62f486f7ef701b8ed27fd2e4fef37056ad2"
+    },
     "manim-composer": {
       "source": "adithya-s-k/manim_skill",
       "commit": "cef045011722d285692e3381d12d4d637da56e18",
