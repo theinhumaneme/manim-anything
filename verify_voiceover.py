@@ -1,6 +1,6 @@
 """Check narration clips with Qwen3-ASR-1.7B (qwen-asr package).
 
-    LESSON=<slug> HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py [--pick | --repick] [keys...]
+    PROJECT=<slug> HF_HUB_OFFLINE=1 .venv-asr/bin/python verify_voiceover.py [--pick | --repick] [keys...]
 
 --pick  : for clips with unpicked takes (audio/cand/), score only the new takes and copy the
           best one to audio/<key>.wav (updates manifest); failing clips -> audio/retake.txt.
@@ -31,7 +31,7 @@ import torch
 from qwen_asr import Qwen3ASRModel
 from qwen_asr.inference.qwen3_forced_aligner import Qwen3ForcedAligner
 
-from lesson import AUDIO, NARRATION, NUMBERS as LESSON_NUMBERS
+from project import AUDIO, NARRATION, NUMBERS as LESSON_NUMBERS
 
 MODEL_ID = "Qwen/Qwen3-ASR-1.7B"
 ALIGNER_ID = "Qwen/Qwen3-ForcedAligner-0.6B"
@@ -61,7 +61,13 @@ def resolve_model(model_id):
 
 def words(s):
     s = s.lower().replace("-", " ").replace("’", "'")
-    return [NUMBERS.get(w, w) for w in re.sub(r"[^a-z0-9' ]", " ", s).split()]
+    s = re.sub(r"(\d),(\d)", r"\1\2", s)                  # 50,000 -> 50000
+    s = re.sub(r"(\d)\s*%", r"\1 percent", s)                # 20% -> 20 percent
+    s = re.sub(r"\$\s*(\d+)", r"\1 dollars", s)             # $50000 -> 50000 dollars
+    out = []
+    for w in re.sub(r"[^a-z0-9' ]", " ", s).split():
+        out += NUMBERS.get(w, w).split()                     # multi-word spoken forms ("fifty thousand")
+    return out
 
 
 def letters(s):
@@ -91,22 +97,25 @@ def transcribe(model, paths):
 
 
 def timing_flags(aligner, paths, keys):
-    """Return [(collapsed_words, rushed_words)] per clip from forced alignment."""
+    """Return [(collapsed_words, rushed_words, words)] per clip from forced alignment.
+    words = [[text, start_s, end_s], ...]: saved in the manifest so scenes can sync visuals to spoken
+    words (components.VoiceScene.wait_word / beat)."""
     out = []
     for i in range(0, len(paths), BATCH):
         cp, ck = paths[i:i + BATCH], keys[i:i + BATCH]
         res = aligner.align(audio=[sf.read(p, dtype="float32") for p in cp],
                             text=[NARRATION[k] for k in ck], language="English")
         for r in res:
-            collapsed, rushed = [], []
+            collapsed, rushed, words = [], [], []
             for it in r.items:
+                words.append([it.text, round(float(it.start_time), 3), round(float(it.end_time), 3)])
                 dur = it.end_time - it.start_time
                 n = len(re.sub(r"[^A-Za-z]", "", it.text))
                 if n and dur <= 0.01:
                     collapsed.append(it.text)
                 elif n >= 4 and n / dur > RUSHED_LPS:
                     rushed.append(it.text)
-            out.append((collapsed, rushed))
+            out.append((collapsed, rushed, words))
     return out
 
 
@@ -115,14 +124,24 @@ def main():
     ap.add_argument("keys", nargs="*")
     ap.add_argument("--pick", action="store_true")
     ap.add_argument("--repick", action="store_true", help="re-rank all clips' takes (reuses stored scores)")
+    ap.add_argument("--words", action="store_true",
+                    help="only (re)compute word timings for the picked clips and save them (no transcription)")
     args = ap.parse_args()
     keys = args.keys or list(NARRATION)
     manifest = json.loads(MANIFEST.read_text())
 
     device = "mps" if torch.backends.mps.is_available() else ("cuda:0" if torch.cuda.is_available() else "cpu")
+    aligner = Qwen3ForcedAligner.from_pretrained(resolve_model(ALIGNER_ID), dtype=torch.bfloat16, device_map=device)
+    if args.words:
+        have = [k for k in keys if (AUDIO / f"{k}.wav").exists()]
+        flags = timing_flags(aligner, [AUDIO / f"{k}.wav" for k in have], have)
+        for k, (_, _, w) in zip(have, flags):
+            manifest[k]["words"] = w
+        MANIFEST.write_text(json.dumps(manifest, indent=2))
+        print(f"word timings saved for {len(have)} clips")
+        return
     model = Qwen3ASRModel.from_pretrained(resolve_model(MODEL_ID), dtype=torch.bfloat16, device_map=device,
                                           max_new_tokens=512)
-    aligner = Qwen3ForcedAligner.from_pretrained(resolve_model(ALIGNER_ID), dtype=torch.bfloat16, device_map=device)
     bad = []
     if args.repick:
         args.pick = True
@@ -132,14 +151,16 @@ def main():
         paths = [AUDIO / "cand" / t["file"] for _, t in jobs]
         texts = transcribe(model, paths)
         flags = timing_flags(aligner, paths, [k for k, _ in jobs])
-        for (k, t), txt, (col, rush) in zip(jobs, texts, flags):
-            t.update(score=round(score(NARRATION[k], txt), 4), heard=txt, collapsed=col, rushed=rush)
+        for (k, t), txt, (col, rush, w) in zip(jobs, texts, flags):
+            t.update(score=round(score(NARRATION[k], txt), 4), heard=txt, collapsed=col, rushed=rush, words=w)
         rank = lambda t: (t["score"] >= THRESHOLD, -len(significant(t["collapsed"])), -len(t["rushed"]), t["score"])
         for k in todo:
             takes = manifest[k]["takes"]
             best = max(takes, key=rank)
             shutil.copy(AUDIO / "cand" / best["file"], AUDIO / f"{k}.wav")
             manifest[k].update(duration=best["duration"], picked=best["file"], score=best["score"])
+            if best.get("words"):
+                manifest[k]["words"] = best["words"]
             summ = " | ".join(f"{t['score']:.3f} c{len(significant(t['collapsed']))} r{len(t['rushed'])}" for t in takes)
             ok = best["score"] >= THRESHOLD and not significant(best["collapsed"])
             print(f"{'OK ' if ok else 'BAD'} {k:6s} [{summ}] -> {best['file']}", flush=True)
@@ -159,7 +180,8 @@ def main():
         paths = [AUDIO / f"{k}.wav" for k in keys]
         texts = transcribe(model, paths)
         flags = timing_flags(aligner, paths, keys)
-        for k, txt, (col, rush) in zip(keys, texts, flags):
+        for k, txt, (col, rush, w) in zip(keys, texts, flags):
+            manifest[k]["words"] = w
             sc = score(NARRATION[k], txt)
             col = significant(col)
             ok = sc >= THRESHOLD and not col
@@ -171,9 +193,11 @@ def main():
                     print("      collapsed:", ", ".join(col))
             if not ok:
                 bad.append(k)
+    if not args.pick:
+        MANIFEST.write_text(json.dumps(manifest, indent=2))   # refreshed word timings
     print(f"\n{len(keys) - len(bad)}/{len(keys)} clips match the script (threshold {THRESHOLD}).")
     if bad:
-        print("Re-take with: LESSON=<slug> .venv-tts/bin/python generate_voiceover.py --add-take " + " ".join(bad))
+        print("Re-take with: PROJECT=<slug> .venv-tts/bin/python generate_voiceover.py --add-take " + " ".join(bad))
         return 1
     return 0
 

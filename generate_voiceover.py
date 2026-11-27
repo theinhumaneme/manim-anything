@@ -1,10 +1,10 @@
 """Synthesize narration clips with qwen-tts (Qwen3-TTS 1.7B CustomVoice).
 
 Run with the TTS environment:
-    LESSON=<slug> HF_HUB_OFFLINE=1 .venv-tts/bin/python generate_voiceover.py [--force] [--candidates N] [keys...]
-    LESSON=<slug> HF_HUB_OFFLINE=1 .venv-tts/bin/python generate_voiceover.py --add-take [keys...]
+    PROJECT=<slug> HF_HUB_OFFLINE=1 .venv-tts/bin/python generate_voiceover.py [--force] [--candidates N] [keys...]
+    PROJECT=<slug> HF_HUB_OFFLINE=1 .venv-tts/bin/python generate_voiceover.py --add-take [keys...]
 
-Default: 1 take per new/changed clip, written to lessons/<slug>/audio/cand/.
+Default: 1 take per new/changed clip, written to projects/<slug>/audio/cand/.
 `verify_voiceover.py --pick` checks takes with Qwen3-ASR + the forced aligner,
 copies the best one to <audio>/<key>.wav, and lists failing clips in
 <audio>/retake.txt. `--add-take` then generates ONE extra take (next seed) for
@@ -25,7 +25,7 @@ import soundfile as sf
 import torch
 from qwen_tts import Qwen3TTSModel
 
-from lesson import AUDIO, INSTRUCT, LANGUAGE, NARRATION, SPEAKER
+from project import AUDIO, INSTRUCT, LANGUAGE, NARRATION, SPEAKER
 
 CAND = AUDIO / "cand"
 MANIFEST = AUDIO / "manifest.json"

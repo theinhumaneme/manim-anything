@@ -1,4 +1,4 @@
-"""Shared building blocks for the lesson videos (ManimCE). The active lesson comes from lesson.py."""
+"""Shared building blocks for manim-anything videos (ManimCE). The active project comes from project.py."""
 from __future__ import annotations
 
 import html
@@ -12,10 +12,10 @@ import manimpango
 import numpy as np
 from manim import *
 from pygments import lex
-from pygments.lexers import JavaLexer
+from pygments.lexers import JavaLexer, get_lexer_by_name
 from pygments.token import Token
 
-from lesson import AUDIO, NARRATION, SLUG
+from project import AUDIO, NARRATION, SLUG
 
 ROOT = Path(__file__).parent
 # Per-lesson Manim output (scene videos, text caches) unless --media_dir was given.
@@ -25,41 +25,50 @@ if Path(config.media_dir).resolve() == Path("media").resolve():
 # ── Fonts ────────────────────────────────────────────────────────────
 for _f in sorted((ROOT / "fonts").glob("*.ttf")):
     manimpango.register_font(str(_f))
-FONT_TEXT = "Open Sans"        # regular content
+FONT_TEXT = "Open Sans"        # labels and body text
 FONT_CODE = "JetBrains Mono"   # code only
+FONT_SERIF = os.environ.get("MA_FONT_SERIF", "Charter")  # titles, headings, catchphrases, captions, margin notes (Charter ships with macOS; on Linux/Nix use "Charis SIL")
+                               # (macOS system font, stand-in; Charis SIL proposed, not installed)
 Text.set_default(font=FONT_TEXT)
 MarkupText.set_default(font=FONT_TEXT)
 
-# ── Palette ──────────────────────────────────────────────────────────
-# Theme: flat neutral slate, no grid. Chosen by a YouTube-compression test (dev/bgx): the faint
-# grid doubled background artifacts, and saturated dark navy compressed ~15% worse than slate.
-BG = os.environ.get("LESSON_BG", "#2A2F37")  # env override only for background experiments
-FG = "#EEF2F7"
-DIM = "#9AA4B2"
+# ── Palette: house style "annotated notes" (see docs/style.md) ─────────
+# Flat off-black, no grid/gradient/texture. Compression test (dev/bgx2): every flat background survives
+# YouTube and WhatsApp; black had the least ringing around text.
+BG = os.environ.get("LESSON_BG", "#0B0B0D")  # env override only for background experiments
+FG = "#EEEAE2"         # cream ink
+INK = FG
+DIM = "#9D9A94"
+RULE = "#26262B"       # hairlines, margin rule
+ACCENT = "#97A6EC"     # periwinkle: brand moments (section rule, mark dot)
+PEN = "#E8BE72"        # gold: annotations and "look here" only
 GRID = "#9CC3FF"
-GRID_ON = os.environ.get("LESSON_GRID", "0") == "1"  # grid off by default
-C_NOCOIN = "#58C4DD"
-C_HASCOIN = "#83C167"
-C_SOLDOUT = "#FF6F61"
-C_AMBER = "#F4B400"
-C_MAINT = "#9A72AC"
-HILITE = "#FFE14D"     # transitions / emphasis
-WARN = "#FC6255"
-OK = "#83C167"
-CODE_BG = "#1E2228"
-CODE_STROKE = "#3A414C"
-PANEL = "#343A44"
+GRID_ON = os.environ.get("LESSON_GRID", "0") == "1"  # grid off (the house style never uses it)
+# Concept colours: one concept keeps one colour for the whole lesson. Gold is never a concept colour.
+C1, C2, C3, C4, C5 = "#97A6EC", "#7DBFA0", "#E58A78", "#C39AD8", "#6FB3C2"  # periwinkle green coral lilac teal
+C_NOCOIN = C1
+C_HASCOIN = C2
+C_SOLDOUT = C3
+C_AMBER = C5           # events role -> teal, because gold is reserved for the pen
+C_MAINT = C4
+HILITE = PEN           # transitions / emphasis
+WARN = C3              # bad / fails (coral)
+OK = C2                # good / fixed (green)
+CODE_BG = "#131316"
+CODE_STROKE = "#2A2A30"
+PANEL = "#19191C"
 
 STATE_COLORS = {
     "NoCoin": C_NOCOIN, "HasCoin": C_HASCOIN, "SoldOut": C_SOLDOUT, "Maintenance": C_MAINT,
 }
 
-# Monokai-ish token colors
+# Code theme: types periwinkle, keywords lilac, functions gold, strings green, numbers coral
+C_CONST = "#E58A78"    # constants like NO_COIN
 _TOK = {
-    Token.Keyword: "#F92672", Token.Keyword.Type: "#66D9EF", Token.Keyword.Declaration: "#66D9EF",
-    Token.Name.Class: "#A6E22E", Token.Name.Function: "#A6E22E", Token.Name.Decorator: "#A6E22E",
-    Token.Literal.String: "#E6DB74", Token.Literal.Number: "#AE81FF", Token.Comment: "#7F93AD",
-    Token.Operator: "#F92672", Token.Name.Constant: "#AE81FF",
+    Token.Keyword: "#C39AD8", Token.Keyword.Type: "#97A6EC", Token.Keyword.Declaration: "#97A6EC",
+    Token.Name.Class: "#E8BE72", Token.Name.Function: "#E8BE72", Token.Name.Decorator: "#E8BE72",
+    Token.Literal.String: "#86C4A6", Token.Literal.Number: C_CONST, Token.Comment: "#77767C",
+    Token.Operator: "#C39AD8", Token.Name.Constant: C_CONST,
 }
 
 
@@ -68,11 +77,11 @@ def _tok_color(ttype):
         if ttype in _TOK:
             return _TOK[ttype]
         ttype = ttype.parent
-    return "#F8F8F2"
+    return "#E6E2DA"
 
 
 def T(text, size=28, color=FG, mono=False, **kw):
-    """Regular text (Inter). mono=True switches to the code font."""
+    """Regular text (Open Sans). mono=True switches to the code font."""
     return Text(text, font_size=size, color=color, font=FONT_CODE if mono else FONT_TEXT, **kw)
 
 
@@ -92,17 +101,19 @@ class CodeBlock(VGroup):
     with per-line access via `.lines[i]` (VGroups of glyphs).
     """
 
-    def __init__(self, code: str, font_size=22, bg=True, pad=0.3, upper_idents=True, **kw):
+    def __init__(self, code: str, font_size=22, bg=True, pad=0.3, upper_idents=True, language="java", **kw):
+        # language: any Pygments lexer name ("java" default; e.g. "python")
         super().__init__(**kw)
         code = code.strip("\n")
         self.src_lines = code.split("\n")
         markup = []
-        for ttype, val in lex(code, JavaLexer()):
+        lexer = JavaLexer() if language == "java" else get_lexer_by_name(language)
+        for ttype, val in lex(code, lexer):
             if val == "":
                 continue
             color = _tok_color(ttype)
             if upper_idents and ttype in Token.Name and val.isupper() and len(val) > 1:
-                color = "#AE81FF"  # constants like NO_COIN
+                color = C_CONST  # constants like NO_COIN
             parts = val.split("\n")
             for j, p in enumerate(parts):
                 if p:
@@ -453,9 +464,36 @@ class TrafficLight(VGroup):
 
 
 # ── Narrated scene base ──────────────────────────────────────────────
+def _cue_norm(w):
+    return re.sub(r"[^a-z0-9']", "", w.lower())
+
+
+_CUES_PATH = AUDIO.parent / "cues.json"
+CUES = json.loads(_CUES_PATH.read_text()) if _CUES_PATH.exists() else {}   # written by tools/script.py
+
+
 class Tracker:
-    def __init__(self, scene, duration, start):
-        self.scene, self.duration, self.start = scene, duration, start
+    def __init__(self, scene, duration, start, key=None):
+        self.scene, self.duration, self.start, self.key = scene, duration, start, key
+
+    def word_time(self, phrase, nth=1, at="start"):
+        """Seconds from clip start when the nth (1-based) occurrence of `phrase` is spoken.
+        Uses the aligner's word timings saved in the manifest; without them, the phrase's position in the text."""
+        target = [t for t in (_cue_norm(w) for w in phrase.split()) if t]
+        info = (self.scene.manifest or {}).get(self.key) or {}
+        words = info.get("words")
+        if words:
+            toks = [_cue_norm(w[0]) for w in words]
+            hits = [i for i in range(len(toks) - len(target) + 1) if toks[i:i + len(target)] == target]
+            if len(hits) >= nth:
+                i = hits[nth - 1]
+                return words[i][1] if at == "start" else words[i + len(target) - 1][2]
+        toks = [t for t in (_cue_norm(w) for w in NARRATION[self.key].split()) if t]
+        hits = [i for i in range(len(toks) - len(target) + 1) if toks[i:i + len(target)] == target]
+        if len(hits) < nth:
+            raise ValueError(f"cue {phrase!r} #{nth} not in narration {self.key!r}")
+        i = hits[nth - 1] + (0 if at == "start" else len(target))
+        return self.duration * i / max(len(toks), 1)
 
     @property
     def elapsed(self):
@@ -517,7 +555,7 @@ class VoiceScene(Scene):
         else:
             duration = info["duration"]
             self.add_sound(str(AUDIO / f"{key}.wav"))
-        tr = Tracker(self, duration, start)
+        tr = Tracker(self, duration, start, key)
         yield tr
         rest = duration + pad - (self.renderer.time - start)
         if os.environ.get("VOICE_DEBUG"):
@@ -529,21 +567,389 @@ class VoiceScene(Scene):
     def wait_until(self, tracker, frac):
         self.wait(tracker.until(frac))
 
+    def wait_word(self, tracker, phrase, nth=1, at="start", lead=0.12):
+        """Wait until `phrase` (its nth occurrence) is spoken in this clip, minus a small lead so the next
+        animation lands on the word. Cue words come from the lesson's script (tools/script.py)."""
+        t = tracker.word_time(phrase, nth, at) - lead
+        late = tracker.elapsed - t
+        if os.environ.get("VOICE_DEBUG"):
+            print(f"CUE {tracker.key}: {phrase!r}#{nth} at {t + lead:6.2f}s{'  LATE %.2fs' % late if late > 0.05 else ''}",
+                  flush=True)
+        self.wait(max(0.05, t - tracker.elapsed))
+
+    def beat(self, tracker, i, lead=0.12):
+        """Wait for the i-th (0-based) visual beat the script lists for this clip (cues.json)."""
+        cue = CUES[tracker.key][i]
+        if cue["cue"] == "start":
+            return
+        if cue["cue"] == "end":
+            self.wait(max(0.05, tracker.duration - lead - tracker.elapsed))
+            return
+        self.wait_word(tracker, cue["cue"], cue.get("nth", 1), lead=lead)
+
     def clear_all(self, run_time=0.8):
         if self.mobjects:
             self.play(*[FadeOut(m) for m in self.mobjects], run_time=run_time)
 
 
-def title_card(text, sub=None):
-    t = T(text, 44, FG, weight=BOLD)
-    g = VGroup(t)
+# ═════════════════════════════════════════════════════════════════════
+# House-style "annotated notes" helpers (rules: docs/style.md)
+# ═════════════════════════════════════════════════════════════════════
+def S(text, size=40, color=FG, italic=False, bold=False, **kw):
+    """Serif text: titles, headings, catchphrases, captions, margin notes."""
+    return Text(text, font=FONT_SERIF, font_size=size, color=color,
+                slant=ITALIC if italic else NORMAL, weight=BOLD if bold else NORMAL, **kw)
+
+
+def eyebrow(text, color=DIM):
+    """Small spaced uppercase kicker above a title."""
+    return T("  ".join(text.upper().split(" ")).replace("", " ")[1:-1], 17, color, weight=BOLD)
+
+
+def caption(text, size=18):
+    """Figure caption: serif italic, unnumbered (no chapter or figure numbers)."""
+    return S(text, size, DIM, italic=True)
+
+
+def margin_note(text, size=22):
+    """Margin note: serif italic in pen gold (put it right of a margin_rule)."""
+    return S(text, size, PEN, italic=True, line_spacing=0.9)
+
+
+def margin_rule(x, top=3.2, bottom=-3.2):
+    return Line([x, top, 0], [x, bottom, 0]).set_stroke(RULE, 1.5)
+
+
+def _round_caps(m):
+    try:
+        m.set_cap_style(CapStyleType.ROUND)
+    except Exception:
+        pass
+    return m
+
+
+def _smooth(points, color=PEN, width=2.6):
+    m = VMobject().set_points_smoothly([np.array(p, dtype=float) for p in points])
+    return _round_caps(m.set_stroke(color, width).set_fill(opacity=0))
+
+
+def _resample(points, step=0.22, closed=False):
+    P = [np.array(p, dtype=float) for p in points]
+    if closed:
+        P = P + [P[0]]
+    out = [P[0]]
+    for a, b in zip(P[:-1], P[1:]):
+        n = max(1, int(np.linalg.norm(b - a) / step))
+        out += [a + (b - a) * t for t in np.linspace(0, 1, n + 1)[1:]]
+    return np.array(out)
+
+
+# Hand layer (diagrams, words): Excalidraw / Rough.js style. Every stroke is drawn twice with slightly
+# different, slightly bowed passes; open lines overshoot; closed shapes overlap at the start.
+def rough(points, seed=1, color=PEN, width=2.6, roughness=1.0, closed=False, passes=2):
+    r = np.random.default_rng(seed)
+    P = _resample(points, closed=closed)
+    if closed:  # start somewhere random and overlap the start a little
+        k = r.integers(len(P) - 1)
+        P = np.concatenate([P[k:-1], P[:k], P[k:k + max(2, len(P) // 10)]])
+    out = VGroup()
+    for _ in range(passes):
+        shift = np.append(r.normal(0, 0.012 * roughness, 2), 0)
+        jit = np.column_stack([r.normal(0, 0.007 * roughness, (len(P), 2)), np.zeros(len(P))])
+        Q = P + shift + jit
+        if not closed:  # overshoot both ends slightly
+            for a, b, idx in ((Q[1], Q[0], 0), (Q[-2], Q[-1], -1)):
+                d = (b - a) / (np.linalg.norm(b - a) + 1e-9)
+                Q[idx] = b + d * r.uniform(0.0, 0.05) * roughness
+        out.add(_smooth(Q, color, width))
+    return out
+
+
+def rough_line(a, b, seed=1, bow=0.0, color=PEN, width=2.6, roughness=1.0):
+    a, b = np.array(a, dtype=float), np.array(b, dtype=float)
+    L = np.linalg.norm(b - a)
+    n = np.array([-(b - a)[1], (b - a)[0], 0]) / (L + 1e-9)
+    bend = (bow + np.random.default_rng(seed + 99).normal(0, 0.012)) * L
+    pts = [a + (b - a) * t + n * bend * 4 * t * (1 - t) for t in np.linspace(0, 1, 6)]
+    return rough(pts, seed, color, width, roughness)
+
+
+def pen_circle(mob, seed=1, pad=0.2, color=PEN, width=2.6):
+    """Rough double ellipse: single words and round nodes only."""
+    r = np.random.default_rng(seed)
+    c = mob.get_center()
+    a, b = mob.width / 2 + pad, mob.height / 2 + pad * 0.8
+    out = VGroup()
+    for _ in range(2):
+        start, tilt, k = r.uniform(0, 2 * PI), r.normal(0, 0.03), r.normal(1, 0.025)
+        pts = []
+        for t in np.linspace(start, start + 2 * PI + r.uniform(0.25, 0.5), 40):
+            x, y = a * k * np.cos(t), b * k * np.sin(t)
+            pts.append(c + np.array([x * np.cos(tilt) - y * np.sin(tilt) + r.normal(0, 0.006),
+                                     x * np.sin(tilt) + y * np.cos(tilt) + r.normal(0, 0.006), 0]))
+        out.add(_smooth(pts, color, width))
+    return out
+
+
+def pen_box(mob, seed=1, pad=0.18, radius=0.25, color=PEN, width=2.6):
+    """Rough rounded rectangle around a group of nodes (hugs them instead of cutting across arrows)."""
+    x0, x1 = mob.get_left()[0] - pad, mob.get_right()[0] + pad
+    y0, y1 = mob.get_bottom()[1] - pad, mob.get_top()[1] + pad
+    rad = min(radius, (x1 - x0) / 2, (y1 - y0) / 2)
+    pts = []
+    for cx, cy, a0 in ((x1 - rad, y1 - rad, 0), (x0 + rad, y1 - rad, PI / 2),
+                       (x0 + rad, y0 + rad, PI), (x1 - rad, y0 + rad, 3 * PI / 2)):
+        pts += [[cx + rad * np.cos(t), cy + rad * np.sin(t), 0] for t in np.linspace(a0, a0 + PI / 2, 4)]
+    return rough(pts, seed, color, width, closed=True)
+
+
+def pen_underline(mob, seed=2, color=PEN, width=2.8, buff=0.1):
+    """Rough underline under words (not code: use code_bar)."""
+    x0, x1 = mob.get_left()[0] - 0.05, mob.get_right()[0] + 0.12
+    y = mob.get_bottom()[1] - buff
+    return rough_line([x0, y, 0], [x1, y - 0.03, 0], seed, bow=-0.01, color=color, width=width)
+
+
+def pen_arrow(start, end, seed=3, bend=0.5, color=PEN, width=2.6):
+    """Rough curved arrow with a rough two-stroke head (diagrams only; for code use leader)."""
+    start, end = np.array(start, dtype=float), np.array(end, dtype=float)
+    body = rough_line(start, end, seed, bow=bend * 0.09, color=color, width=width)
+    d = end - (start + end) / 2 - np.array([-(end - start)[1], (end - start)[0], 0]) * bend * 0.09 * 2
+    d /= np.linalg.norm(d)
+    n = np.array([-d[1], d[0], 0])
+    tip = VGroup(rough_line(end, end - 0.22 * d + 0.11 * n, seed + 1, color=color, width=width, roughness=0.6),
+                 rough_line(end, end - 0.22 * d - 0.11 * n, seed + 2, color=color, width=width, roughness=0.6))
+    return VGroup(body, tip)
+
+
+# Precise layer (code, exact figures): straight marks only, never squiggles on code.
+def code_bar(cb, i, j=None, color=PEN, width=5):
+    """Straight round-ended gutter bar beside code lines i..j of a CodeBlock."""
+    x = cb.bg.get_left()[0] + 0.11
+    top = cb.lines[i].get_top()[1] + 0.03
+    bot = cb.lines[i if j is None else j].get_bottom()[1] - 0.03
+    return _round_caps(Line([x, top, 0], [x, bot, 0]).set_stroke(color, width))
+
+
+def leader(start, end, color=PEN, width=2.0):
+    """Thin straight leader line from a margin note to its target, ending in a dot."""
+    return VGroup(_round_caps(Line(start, end).set_stroke(color, width)), Dot(end, radius=0.045, color=color))
+
+
+def brand_mark(scale=1.0, opacity=1.0):
+    """The mark: a pen circle around one accent dot (placeholder until the project has a name)."""
+    dot = Dot(radius=0.11, color=ACCENT)
+    ring = pen_circle(Square(0.62).set_opacity(0), seed=7, pad=0.0, color=FG, width=2.4)
+    ring.set_stroke(opacity=opacity)       # stroke only: set_opacity() would fill the ring
+    dot.set_fill(opacity=opacity)
+    return VGroup(ring, dot).scale(scale)
+
+
+def corner_mark():
+    """Faint mark for the bottom-right corner on every frame after the title."""
+    return brand_mark(0.5, 0.6).to_corner(DR, buff=0.4)
+
+
+def title_card(text, sub=None, x0=-5.6):
+    """Title card, left-aligned. [0] = mark + title (write it on), [1] = italic subtitle."""
+    t = S(text, 66, FG, bold=True)
+    m = brand_mark(0.9).next_to(t, UP, buff=0.5).align_to(t, LEFT)
+    g = VGroup(VGroup(m, t))
     if sub:
-        g.add(T(sub, 24, DIM))
-    return g.arrange(DOWN, buff=0.3)
+        g.add(S(sub, 28, DIM, italic=True).next_to(t, DOWN, buff=0.3).align_to(t, LEFT))
+    return g.move_to(ORIGIN).set_x(x0 + g.width / 2)
 
 
-# ── Code & token animation helpers (shared by code-smell lessons) ──────────
-# Moved from lessons/feature-envy and lessons/shotgun-surgery (byte-identical copies).
+def section_card(title, sub=None, x0=-5.6):
+    """Section card: short accent rule, serif title, italic subtitle. No chapter numbers."""
+    parts = [Line(LEFT * 0.6, RIGHT * 0.6).set_stroke(ACCENT, 5), S(title, 58, FG, bold=True)]
+    if sub:
+        parts.append(S(sub, 28, DIM, italic=True))
+    g = VGroup(*parts).arrange(DOWN, aligned_edge=LEFT, buff=0.3)
+    return g.move_to(ORIGIN).set_x(x0 + g.width / 2)
+
+
+# ── Motion ─────────────────────────────────────────────────────────
+RISE = UP * 0.15
+
+
+def rise_in(*ms, run_time=0.6, lag=0.08):
+    """Text and objects rise in 0.15 units, slightly staggered."""
+    return LaggedStart(*[FadeIn(m, shift=RISE) for m in ms], lag_ratio=lag, run_time=run_time + lag * len(ms))
+
+
+def draw(stroke, run_time=0.7):
+    """Pen strokes draw on with a hand-like ease: pass 1, then pass 2."""
+    return Create(stroke, rate_func=rate_functions.ease_in_out_sine, run_time=run_time, lag_ratio=0.35)
+
+
+def slide_out(*ms, run_time=0.5):
+    """Sections leave by sliding 0.3 units to the left."""
+    return AnimationGroup(*[FadeOut(m, shift=LEFT * 0.3) for m in ms], run_time=run_time)
+
+
+def reveal_code(cb, run_time=1.2):
+    """Code panel, then its lines top to bottom."""
+    return Succession(FadeIn(cb.bg, run_time=0.35),
+                      LaggedStart(*[FadeIn(l, shift=RIGHT * 0.08) for l in cb.lines], lag_ratio=0.12, run_time=run_time))
+
+
+def mark_in(m):
+    ring, dot = m
+    return Succession(draw(ring, 0.8), GrowFromCenter(dot, run_time=0.3))
+
+
+def light(mob, color=PEN, run_time=0.5):
+    """Highlight an edge/arrow: recolour it and leave it coloured (no sliding flash, no scaling)."""
+    return mob.animate(run_time=run_time).set_color(color)
+
+
+def _leaves(m):
+    return [x for x in m.get_family() if not x.submobjects]
+
+
+def emphasis_mark(mob):
+    """The mark for 'look here': straight marks on text/code, a copy glow on lines/arrows,
+    a rough box (wide or groups) or ellipse (compact) on shapes."""
+    lv = _leaves(mob)
+    if lv and all(isinstance(x, (TipableVMobject, Line)) for x in lv):
+        return mob.copy().set_color(PEN).set_stroke(width=max(4, mob.get_stroke_width() + 1.5))
+    if lv and all("SVGPath" in type(x).__name__ for x in lv):          # text or code
+        if mob.height < 0.6:
+            y = mob.get_bottom()[1] - 0.07
+            return _round_caps(Line([mob.get_left()[0], y, 0], [mob.get_right()[0], y, 0]).set_stroke(PEN, 3.5))
+        x = mob.get_left()[0] - 0.14
+        return _round_caps(Line([x, mob.get_top()[1], 0], [x, mob.get_bottom()[1], 0]).set_stroke(PEN, 5))
+    seed = int(abs(mob.get_x() * 97 + mob.get_y() * 31)) % 997
+    if mob.width / max(mob.height, 1e-3) > 1.6 or mob.width > 2.4:
+        return pen_box(mob, seed=seed, pad=0.12)
+    return pen_circle(mob, seed=seed, pad=0.12)
+
+
+def emphasis(mob, run_time=1.0):
+    """Transient 'look here' (the house-style replacement for Indicate/Circumscribe/Wiggle/Flash): draws, holds, fades."""
+    m = emphasis_mark(mob)
+    return Succession(Create(m, run_time=0.45 * run_time, lag_ratio=0.35, rate_func=rate_functions.ease_in_out_sine),
+                      Wait(0.3 * run_time), FadeOut(m, run_time=0.25 * run_time))
+
+
+# ── Illustration helpers adapted from 3b1b/videos (ideas re-implemented, no code copied: that repo is
+#    CC BY-NC-SA 4.0). Research + sources: dev/research/3b1b-learnings.md. User-approved 2026-11-24.
+def focus(keep, among, darkness=0.7, run_time=0.6):
+    """Dim everything in `among` except `keep` (one mobject or a list). Returns (animation, dimmed);
+    play the animation, later play unfocus(dimmed). Works leaf by leaf, so `keep` may sit inside a group
+    of `among`. Uses fade() + Restore: set_opacity(x) then set_opacity(1) fills outline-only shapes solid.
+    Don't move dimmed mobjects while focused (Restore puts them back where they were).
+    darkness 0.65-0.75: at 0.9 cream on #0B0B0D is too faint to survive YouTube's re-encode."""
+    keep = keep if isinstance(keep, (list, tuple)) else [keep]
+    among = among if isinstance(among, (list, tuple)) else [among]
+    kept = {id(m) for k in keep for m in k.get_family()}
+    dimmed = [m for a in among for m in a.get_family()
+              if not m.submobjects and id(m) not in kept and len(m.points)]
+    for m in dimmed:
+        m.save_state()
+    return AnimationGroup(*[m.animate.fade(darkness) for m in dimmed], run_time=run_time), dimmed
+
+
+def unfocus(dimmed, run_time=0.6):
+    """Undo focus(): every dimmed leaf returns to its exact saved style."""
+    return AnimationGroup(*[Restore(m) for m in dimmed], run_time=run_time)
+
+
+def step_driver(n_tracker, render):
+    """Updater for traces: every frame is a pure function of the step number. render(i) moves the
+    pointer, dims visited cells, relabels counters; it runs only when int(n) changes, so steps jump
+    (right for a trace). Usage:
+        n = ValueTracker(0); holder = VGroup(ptr, lab); holder.add_updater(step_driver(n, render))
+        self.add(holder); self.play(n.animate.increment_value(1), run_time=rt, rate_func=linear)
+    Check render(i) against the real algorithm's output (algorithm lessons need a trace check)."""
+    state = {"n": None}
+
+    def upd(_):
+        i = int(n_tracker.get_value() + 1e-6)
+        if i != state["n"]:
+            state["n"] = i
+            render(i)
+    return upd
+
+
+def accelerating(n, total, ratio=0.75):
+    """run_times for n repeated steps that speed up geometrically and sum to `total` (fast-forward through
+    repetition). With narration set total from the clip, e.g. accelerating(6, v.until(0.8))."""
+    w = np.array([ratio ** i for i in range(n)])
+    return list(total * w / w.sum())
+
+
+def accumulate(items, values, counter, color=PEN, run_time=2.0):
+    """Walk `items` left to right with straight gold under-bars (precise layer) while `counter`
+    (DecimalNumber/Integer, ideally edge_to_fix=LEFT) ticks through the running total of `values`.
+    Returns (animation, bars); the bars stay on screen after the play."""
+    partial = np.cumsum([0] + list(values))
+    k = len(partial)
+    bars = VGroup(*[_round_caps(Line(i.get_corner(DL) + DOWN * 0.08, i.get_corner(DR) + DOWN * 0.08)
+                                .set_stroke(color, 4)) for i in items])
+    anim = AnimationGroup(
+        ShowIncreasingSubsets(bars, rate_func=linear),
+        UpdateFromAlphaFunc(counter, lambda m, a: m.set_value(partial[min(int(a * k), k - 1)])),
+        run_time=run_time, rate_func=linear)
+    return anim, bars
+
+
+def swap_label(old, new, shift=RISE, run_time=0.8):
+    """Rolling label swap: old rises out, then new rises in (pair with ChangeDecimalToValue for a metric).
+    Put `new` where `old` is first, e.g. new.move_to(old, aligned_edge=LEFT). Staggered (lag 0.6): at
+    lag 0.2 both labels sit on top of each other mid-swap, a muddy double exposure."""
+    return LaggedStart(FadeOut(old, shift=shift), FadeIn(new, shift=shift), lag_ratio=0.6, run_time=run_time)
+
+
+def black_box(label, width=2.6, height=1.4, color=DIM, mono=False):
+    """A function/method/interface as a flat panel box with a serif (or mono) label."""
+    box = RoundedRectangle(width=width, height=height, corner_radius=0.18).set_fill(PANEL, 1).set_stroke(color, 2)
+    lab = (C(label, 24, FG) if mono else S(label, 30, FG)).move_to(box)
+    return VGroup(box, lab)
+
+
+def through_box(inp, box, out, run_time=1.2):
+    """A copy of `inp` shrinks into `box`, then `out` grows out of its right side (input in, output out).
+    `inp` itself stays; dim it afterwards if it's 'used up'."""
+    return AnimationGroup(
+        FadeOut(inp.copy(), target_position=box.get_center(), scale=0.5, rate_func=squish_rate_func(smooth, 0, 0.6)),
+        FadeIn(out, target_position=box.get_right(), scale=0.5, rate_func=squish_rate_func(smooth, 0.4, 1.0)),
+        run_time=run_time)
+
+
+def backstroke(m, width=8):
+    """A background-coloured stroke behind a label, so it stays readable where it crosses an edge or line."""
+    m.set_stroke(BG, width, background=True)
+    return m
+
+
+def brace_note(mob, text=None, direction=DOWN, color=PEN, size=22, buff=0.08):
+    """Precise-layer brace in pen gold for code and exact figures ("these 3 lines", a subarray range),
+    with an optional serif-italic note at its tip. On diagrams use pen_box instead. Returns VGroup(brace[, note])."""
+    br = Brace(mob, direction, buff=buff, sharpness=2.5).set_color(color)
+    if text is None:
+        return VGroup(br)
+    note = S(text, size, color, italic=True)
+    br.put_at_tip(note, buff=0.12)
+    return VGroup(br, note)
+
+
+def zoom_content(diagram, about, k, keep_size=()):
+    """'Camera zoom' by rescaling the content around point `about` (VoiceScene has a fixed camera, and a
+    moving camera in ManimCE thickens every stroke by the zoom factor). Stroke widths stay constant;
+    mobjects in keep_size (labels inside `diagram`) keep their size. Returns MoveToTarget(diagram)."""
+    fam = diagram.get_family()
+    diagram.generate_target()
+    tfam = diagram.target.get_family()
+    diagram.target.scale(k, about_point=np.array(about))
+    for m in keep_size:
+        tfam[fam.index(m)].scale(1 / k)
+    return MoveToTarget(diagram)
+
+
+# ── Code & token animation helpers ──────────────────────────────────────────
+# Shared code/token animation helpers (first written for two code-smell videos).
 # Lessons that define the same names after `from components import *` keep their own versions.
 
 def tok(cb: CodeBlock, line: int, needle: str, nth: int = 0) -> VGroup:
